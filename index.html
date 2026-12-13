@@ -1,21 +1,2697 @@
-<!doctype html>
+```html
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Vice Coast — Open-World 3D City & Ocean Explorer</title>
-    <meta name="description" content="4K open-world coastal city explorer with walkable interiors (Gun Shop, Bank, Fresh Fruit Market), working vehicle and ballistic physics, LKW cargo trucks, 1-5 star SWAT and Helicopter pursuits, and dynamic ocean waves." />
-    <meta property="og:title" content="Vice Coast — Open-World 3D City & Ocean Explorer" />
-    <meta property="og:description" content="Open-world coastal city with ocean waves, boats, cars, mountains, day/night/sunrise cycle, storm lightning, working smartphone, and minimap." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  </head>
-  <body data-state="title" class="bg-[#09090b] text-zinc-100 antialiased overflow-hidden select-none">
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GTA 6: LEONIDA &amp; MONTE D'ORO — Sunrise, Ski &amp; Streaming Towns</title>
+<style>
+  :root {
+    --neon-pink: #ff2a85;
+    --neon-cyan: #00f5d4;
+    --sun-gold: #ffb703;
+    --coral: #ff6b35;
+    --panel-bg: rgba(10, 10, 24, 0.80);
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #0c071b;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #fff;
+  }
+  #game-container { position: fixed; inset: 0; }
+  canvas { display: block; }
 
+  #fade-curtain {
+    position: fixed; inset: 0; background: #000;
+    opacity: 0; pointer-events: none; z-index: 90; transition: opacity 0.25s ease;
+  }
+  #damage-flash {
+    position: fixed; inset: 0; pointer-events: none; z-index: 19;
+    background: radial-gradient(circle, transparent 55%, rgba(239,35,60,0.58) 100%);
+    opacity: 0; transition: opacity 0.12s;
+  }
+
+  /* START SCREEN */
+  #start-screen {
+    position: fixed; inset: 0; z-index: 100;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: linear-gradient(155deg, rgba(14,8,32,0.90) 0%, rgba(58,15,62,0.84) 48%, rgba(255,107,53,0.48) 100%);
+    backdrop-filter: blur(8px); padding: 18px; text-align: center; overflow-y: auto;
+  }
+  .logo-super { font-size: 13px; letter-spacing: 6px; color: var(--neon-cyan); font-weight: 800; margin-bottom: 4px; }
+  .logo-title {
+    font-size: clamp(34px, 6vw, 68px); font-weight: 900; line-height: 0.95; margin: 0;
+    background: linear-gradient(180deg, #fff8dc 0%, #ffb703 38%, #ff2a85 78%, #9b5de5 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 6px 24px rgba(255,42,133,0.55));
+  }
+  .logo-sub {
+    font-size: clamp(13px, 2vw, 20px); letter-spacing: 6px; color: #ffe5ec;
+    font-weight: 800; margin: 6px 0 18px; text-shadow: 0 0 12px rgba(255,42,133,0.8);
+  }
+  .feature-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+    gap: 9px; max-width: 900px; width: 100%; margin-bottom: 18px;
+  }
+  .feature-card {
+    background: rgba(10, 8, 22, 0.74); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 10px; padding: 9px 11px; text-align: left; font-size: 12px; line-height: 1.35;
+  }
+  .feature-card b { color: var(--sun-gold); display: block; margin-bottom: 2px; font-size: 12.5px; }
+  .start-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; }
+  .btn-primary {
+    background: linear-gradient(90deg, var(--neon-pink), var(--coral), var(--sun-gold));
+    border: none; color: #fff; font-weight: 900; font-size: 17px; padding: 14px 40px;
+    border-radius: 999px; cursor: pointer; letter-spacing: 1.5px;
+    box-shadow: 0 8px 30px rgba(255,42,133,0.5); transition: transform 0.14s;
+  }
+  .btn-primary:hover { transform: scale(1.04); }
+  .btn-download {
+    background: linear-gradient(90deg, #00b4d8, #00f5d4);
+    border: none; color: #05131f; font-weight: 900; font-size: 15px; padding: 14px 28px;
+    border-radius: 999px; cursor: pointer; letter-spacing: 1px;
+    box-shadow: 0 6px 24px rgba(0,245,212,0.4); transition: transform 0.14s;
+  }
+  .btn-download:hover { transform: scale(1.04); }
+  .controls-strip { margin-top: 14px; font-size: 11.5px; color: #dcd6f7; max-width: 900px; line-height: 1.7; }
+  .kbd {
+    background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.28);
+    border-radius: 4px; padding: 1px 6px; font-weight: 800; color: var(--neon-cyan);
+  }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; display: none; }
+  .hud-box {
+    background: var(--panel-bg); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 10px; backdrop-filter: blur(6px); box-shadow: 0 4px 20px rgba(0,0,0,0.45);
+  }
+  #top-left { position: absolute; top: 12px; left: 12px; width: 340px; padding: 10px 14px; border-left: 4px solid var(--neon-cyan); }
+  #zone-name { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--neon-cyan); font-weight: 800; }
+  #town-stream-info { font-size: 10.5px; color: #94a3b8; font-weight: 700; margin-top: 1px; }
+  #mission-title { font-size: 14.5px; font-weight: 800; color: var(--sun-gold); margin: 4px 0 2px; }
+  #mission-desc { font-size: 12px; color: #f2e9e4; line-height: 1.35; }
+  #challenge-timer { margin-top: 5px; font-size: 13.5px; font-weight: 900; color: #ff595e; display: none; }
+
+  #top-right { position: absolute; top: 12px; right: 12px; padding: 10px 14px; min-width: 248px; text-align: right; border-right: 4px solid var(--neon-pink); }
+  #cash-display { font-size: 23px; font-weight: 900; color: #80ed99; }
+  #wanted-stars { font-size: 18px; letter-spacing: 3px; color: rgba(255,255,255,0.2); }
+  #wanted-stars .active { color: #ffbe0b; text-shadow: 0 0 10px #ff006e; }
+  #time-display { font-size: 11px; color: #ffd166; font-weight: 800; letter-spacing: 0.8px; }
+  #weather-display { font-size: 11px; color: #72efdd; font-weight: 800; margin-bottom: 5px; }
+  .bar-row { display: flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 10.5px; font-weight: 700; }
+  .bar-track { flex: 1; height: 7px; background: rgba(255,255,255,0.14); border-radius: 99px; overflow: hidden; }
+  .bar-fill { height: 100%; transition: width 0.14s; }
+  #hp-fill { background: linear-gradient(90deg, #ef233c, #4cc9f0); width: 100%; }
+  #armor-fill { background: linear-gradient(90deg, #3a86ff, #00f5d4); width: 50%; }
+  #weapon-line { margin-top: 6px; font-size: 11.5px; color: #fff; font-weight: 700; }
+  #ski-line { margin-top: 3px; font-size: 11px; color: #ffd166; font-weight: 800; }
+
+  #bottom-left { position: absolute; bottom: 12px; left: 12px; padding: 7px; display: flex; flex-direction: column; align-items: center; }
+  #minimap { border-radius: 8px; border: 2px solid rgba(0,245,212,0.55); background: #072136; }
+  .map-legend { margin-top: 4px; font-size: 9.5px; color: #cbd5e1; display: flex; gap: 6px; flex-wrap: wrap; max-width: 192px; justify-content: center; }
+
+  #bottom-right { position: absolute; bottom: 12px; right: 12px; padding: 10px 15px; min-width: 225px; text-align: right; }
+  #speed-val { font-size: 31px; font-weight: 900; color: #fff; line-height: 1; }
+  #speed-unit { font-size: 11px; color: var(--neon-cyan); font-weight: 800; letter-spacing: 1.5px; }
+  #vehicle-name { font-size: 12.5px; color: var(--sun-gold); font-weight: 800; margin-top: 2px; }
+  #water-status { font-size: 11px; font-weight: 800; color: #00f5d4; margin-top: 2px; min-height: 14px; }
+  #radio-line { font-size: 10.5px; color: #f72585; font-weight: 700; margin-top: 3px; }
+
+  #crosshair {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 16px; height: 16px; pointer-events: none; z-index: 25; display: none;
+  }
+  #crosshair::before, #crosshair::after { content: ''; position: absolute; background: rgba(255,255,255,0.88); box-shadow: 0 0 4px #000; }
+  #crosshair::before { left: 7px; top: 0; width: 2px; height: 16px; }
+  #crosshair::after { top: 7px; left: 0; height: 2px; width: 16px; }
+
+  #prompt-banner {
+    position: fixed; left: 50%; bottom: 105px; transform: translateX(-50%);
+    background: rgba(12,10,26,0.92); border: 1.5px solid var(--neon-cyan);
+    padding: 8px 18px; border-radius: 999px; font-size: 13.5px; font-weight: 800;
+    color: #fff; z-index: 26; display: none; pointer-events: none;
+    box-shadow: 0 4px 18px rgba(0,245,212,0.35);
+  }
+  #toast-banner {
+    position: fixed; left: 50%; top: 82px; transform: translateX(-50%);
+    background: linear-gradient(90deg, rgba(255,42,133,0.94), rgba(255,107,53,0.94));
+    padding: 10px 22px; border-radius: 10px; font-size: 14.5px; font-weight: 800;
+    color: #fff; z-index: 28; display: none; text-align: center; pointer-events: none;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  #quick-bar {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+    display: none; gap: 6px; z-index: 25; flex-wrap: wrap; justify-content: center; max-width: 560px;
+  }
+  .quick-btn {
+    background: rgba(12,10,26,0.82); border: 1px solid rgba(255,255,255,0.24);
+    color: #fff; font-size: 11px; font-weight: 700; padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  }
+  .quick-btn:hover { border-color: var(--neon-cyan); color: var(--neon-cyan); }
+  .quick-btn.dl { border-color: var(--neon-cyan); color: var(--neon-cyan); background: rgba(0,60,72,0.75); }
+
+  /* MODALS */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(6,5,16,0.78); backdrop-filter: blur(6px);
+    z-index: 60; display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-card {
+    background: linear-gradient(160deg, #161030 0%, #24123b 100%);
+    border: 2px solid var(--neon-cyan); border-radius: 16px;
+    max-width: 600px; width: 100%; padding: 20px 22px; box-shadow: 0 20px 55px rgba(0,0,0,0.75);
+  }
+  .modal-header {
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid rgba(255,255,255,0.14); padding-bottom: 9px; margin-bottom: 12px;
+  }
+  .modal-title { font-size: 19px; font-weight: 900; color: var(--sun-gold); margin: 0; }
+  .close-btn {
+    background: rgba(255,255,255,0.1); border: none; color: #fff;
+    padding: 5px 12px; border-radius: 6px; cursor: pointer; font-weight: 800;
+  }
+  .close-btn:hover { background: var(--neon-pink); }
+
+  #quiz-cat { font-size: 11px; letter-spacing: 2px; color: var(--neon-cyan); font-weight: 800; }
+  #quiz-timer-bar { height: 7px; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; margin: 8px 0 12px; }
+  #quiz-timer-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff2a85, #ffb703, #00f5d4); }
+  #quiz-question { font-size: 16.5px; font-weight: 800; margin-bottom: 12px; line-height: 1.4; }
+  .quiz-opt {
+    display: block; width: 100%; text-align: left; margin-bottom: 7px;
+    background: rgba(255,255,255,0.08); border: 1.5px solid rgba(255,255,255,0.18);
+    color: #fff; padding: 10px 14px; border-radius: 10px; cursor: pointer; font-size: 13.5px; font-weight: 600;
+  }
+  .quiz-opt:hover { border-color: var(--neon-cyan); background: rgba(0,245,212,0.14); }
+  .quiz-opt.correct { border-color: #38b000; background: rgba(56,176,0,0.35); }
+  .quiz-opt.wrong { border-color: #ef233c; background: rgba(239,35,60,0.35); }
+  #quiz-feedback { font-size: 13px; min-height: 32px; margin-top: 6px; color: #ffd166; font-weight: 700; }
+
+  .item-list { display: flex; flex-direction: column; gap: 9px; max-height: 60vh; overflow-y: auto; }
+  .list-row {
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 10px; padding: 10px 13px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  }
+  .list-row h4 { margin: 0 0 2px; font-size: 14px; color: #fff; }
+  .list-row p { margin: 0; font-size: 11.5px; color: #cbd5e1; }
+  .action-btn {
+    background: linear-gradient(90deg, var(--neon-pink), var(--coral));
+    border: none; color: #fff; font-weight: 800; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 12px;
+  }
+  .action-btn.done { background: #2b9348; }
+</style>
+</head>
+<body>
+
+<div id="game-container"></div>
+<div id="damage-flash"></div>
+<div id="fade-curtain"></div>
+
+<!-- START SCREEN -->
+<div id="start-screen">
+  <div class="logo-super">LEONIDA COAST &amp; ITALIAN DOLOMITE EXPANSION</div>
+  <h1 class="logo-title">GTA 6: LEONIDA</h1>
+  <div class="logo-sub">SUNRISE, WAVES, SKI &amp; ENDLESS TOWNS</div>
+
+  <div class="feature-grid">
+    <div class="feature-card"><b>🌦 Normal, Rain, Wet Puddles &amp; Snow</b>Watch roads turn mirror-wet after rain with splashing 3D puddles, or switch to Snowfall! Press <b>[V]</b>.</div>
+    <div class="feature-card"><b>⛷ Monte d'Oro Ski Mountain &amp; Golden Skis</b>Climb the snowy peak with moving chairlifts, slalom gates &amp; ramps—equip <b>Golden Skis [K]</b> right onto your feet!</div>
+    <div class="feature-card"><b>🛣 Endless Auto-Generating Italy &amp; Coast Towns</b>All roads lead to neighboring towns with Italian Welcome Arches. Old towns auto-unload for 60 FPS &amp; restore exactly as left!</div>
+    <div class="feature-card"><b>🌊 Sea Waves, Water-Path &amp; Boats</b>GLSL sunrise waves, tidal sandbar Water-Path car driving, canal bridges &amp; 4-point wave-jumping boats!</div>
+    <div class="feature-card"><b>🏢 Enterable Buildings &amp; 1000x Details</b>Traffic lights, streetlamps, beach umbrellas, yachts, seagulls, balconies &amp; 4 full interiors!</div>
+    <div class="feature-card"><b>🔫 Gangs, Missions, Challenges &amp; Quizzes</b>3 gangs + LCPD, 4 realistic trials, 4 story missions &amp; interactive Quizzes <b>[Q]</b>.</div>
+  </div>
+
+  <div class="start-actions">
+    <button class="btn-primary" id="start-btn">LAUNCH GAME</button>
+    <button class="btn-download" onclick="downloadGameHTML()">⬇ DOWNLOAD GAME (.HTML)</button>
+  </div>
+
+  <div class="controls-strip">
+    <span class="kbd">W A S D</span> Move / Drive / Boat / Ski &nbsp;|&nbsp;
+    <span class="kbd">Mouse</span> Look (Click or Drag) &nbsp;|&nbsp;
+    <span class="kbd">Click</span> Shoot &nbsp;|&nbsp;
+    <span class="kbd">F</span> Car/Boat &nbsp;|&nbsp;
+    <span class="kbd">K</span> Put On/Off Golden Skis<br>
+    <span class="kbd">E</span> Enter Building / Ski Rack / Challenge / Quiz &nbsp;|&nbsp;
+    <span class="kbd">V</span> Weather (Clear / Rain / After-Rain Puddles / Snow) &nbsp;|&nbsp;
+    <span class="kbd">T</span> Time &nbsp;|&nbsp;
+    <span class="kbd">M</span> Missions &nbsp;|&nbsp;
+    <span class="kbd">Q</span> Quiz &nbsp;|&nbsp;
+    <span class="kbd">R</span> Radio
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div id="top-left" class="hud-box">
+    <div id="zone-name">LEONIDA BAY — SUNRISE BEACH</div>
+    <div id="town-stream-info">TOWN: LEONIDA BAY | LOADED: 1 (AUTO-UNLOAD ON)</div>
+    <div id="mission-title">Explore Leonida &amp; Monte d'Oro</div>
+    <div id="mission-desc">Drive any road out of town to auto-generate Italian &amp; Coastal towns, equip Golden Skis [K] on the NW Ski Mountain, or toggle Weather [V]!</div>
+    <div id="challenge-timer">⏱ 00.0s</div>
+  </div>
+
+  <div id="top-right" class="hud-box">
+    <div id="cash-display">$1,200</div>
+    <div id="wanted-stars"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div>
+    <div id="time-display">06:15 SUNRISE</div>
+    <div id="weather-display">☀ WEATHER: NORMAL CLEAR</div>
+    <div class="bar-row"><span>HP</span><div class="bar-track"><div id="hp-fill" class="bar-fill"></div></div></div>
+    <div class="bar-row"><span>ARM</span><div class="bar-track"><div id="armor-fill" class="bar-fill"></div></div></div>
+    <div id="weapon-line">[1] Fists | [2] 9mm | [3] SMG</div>
+    <div id="ski-line">⛷ Golden Skis: READY ([K] Equip)</div>
+  </div>
+
+  <div id="bottom-left" class="hud-box">
+    <canvas id="minimap" width="176" height="176"></canvas>
+    <div class="map-legend">
+      <span style="color:#00f5d4">■ Doors</span>
+      <span style="color:#ffb703">● Trials</span>
+      <span style="color:#ffffff">▲ Ski Peak</span>
+      <span style="color:#ff2a85">● Gangs</span>
+    </div>
+  </div>
+
+  <div id="bottom-right" class="hud-box">
+    <div id="speed-val">0</div>
+    <div id="speed-unit">MPH</div>
+    <div id="vehicle-name">ON FOOT</div>
+    <div id="water-status"></div>
+    <div id="radio-line">📻 WAVE 103: OFF ([R])</div>
+  </div>
+</div>
+
+<div id="crosshair"></div>
+<div id="prompt-banner"></div>
+<div id="toast-banner"></div>
+
+<div id="quick-bar">
+  <button class="quick-btn" onclick="openMissionModal()">[M] Missions</button>
+  <button class="quick-btn" onclick="cycleWeather()">[V] Weather</button>
+  <button class="quick-btn" onclick="toggleSkis()">[K] Golden Skis</button>
+  <button class="quick-btn" onclick="tryStartNearbyQuiz(true)">[Q] Quiz</button>
+  <button class="quick-btn" onclick="cycleTimeOfDay()">[T] Sun</button>
+  <button class="quick-btn" onclick="toggleRadio()">[R] Radio</button>
+  <button class="quick-btn" onclick="openHelpModal()">[H] Help</button>
+  <button class="quick-btn dl" onclick="downloadGameHTML()">⬇ Download HTML</button>
+</div>
+
+<!-- MODALS -->
+<div id="quiz-modal" class="modal-backdrop">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 class="modal-title" id="quiz-title">LEONIDA STREET QUIZ</h3>
+      <button class="close-btn" onclick="closeQuizModal()">ESC</button>
+    </div>
+    <div id="quiz-cat">CATEGORY</div>
+    <div id="quiz-timer-bar"><div id="quiz-timer-fill"></div></div>
+    <div id="quiz-question">Question...</div>
+    <div id="quiz-options"></div>
+    <div id="quiz-feedback"></div>
+  </div>
+</div>
+
+<div id="mission-modal" class="modal-backdrop">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 class="modal-title">MISSIONS, SKI &amp; CHALLENGES</h3>
+      <button class="close-btn" onclick="closeModal('mission-modal')">CLOSE</button>
+    </div>
+    <div class="item-list" id="mission-list"></div>
+  </div>
+</div>
+
+<div id="shop-modal" class="modal-backdrop">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 class="modal-title" id="shop-title">LEONIDA AMMU-SHOP</h3>
+      <button class="close-btn" onclick="closeModal('shop-modal')">CLOSE</button>
+    </div>
+    <div class="item-list" id="shop-list"></div>
+  </div>
+</div>
+
+<div id="help-modal" class="modal-backdrop">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 class="modal-title">CONTROLS &amp; WORLD GUIDE</h3>
+      <button class="close-btn" onclick="closeModal('help-modal')">RESUME</button>
+    </div>
+    <div style="font-size:13px; line-height:1.65; color:#e2e8f0; margin-bottom:14px;">
+      <b>Weather &amp; Puddles ([V]):</b> Cycles <b>Normal Clear</b> → <b>Rain</b> → <b>After-Rain Wet Roads &amp; Puddles</b> → <b>Snow</b>. Rain leaves glossy wet roads and puddles that splash when driven through!<br>
+      <b>Ski Mountain &amp; Golden Skis ([K]):</b> Head NW in Leonida Bay (or into inland Italian Alpine towns) to <b>Monte d'Oro</b>! Walk to the ski lodge/summit or press <b>[K]</b> to put <b>Golden Skis</b> straight onto your feet. Carve downhill with <b>A/D</b> and jump ramps with <b>Space</b>!<br>
+      <b>Auto-Generating Italian Towns:</b> Drive down ANY main highway past the <b>Welcome Sign</b> arch to generate the next town. Old towns auto-unload to stay lag-free and restore identically when you return!<br>
+      <b>Water-Path &amp; Boats ([F]):</b> Drive cars across the buoy-marked turquoise sandbar off Sunset Strip, or board boats at the Marina &amp; Canal!
+    </div>
+    <button class="btn-download" style="width:100%;" onclick="downloadGameHTML()">⬇ DOWNLOAD CLEAN GAME FILE (.HTML)</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function() {
+  "use strict";
+
+  // Capture pristine HTML immediately before Three.js appends the WebGL canvas or mutates UI
+  const PRISTINE_HTML_SNAPSHOT = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+
+  window.downloadGameHTML = function() {
+    try {
+      const blob = new Blob([PRISTINE_HTML_SNAPSHOT], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'gta6_leonida_sunrise_alpine.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      if (typeof showToast === 'function') showToast('Downloaded gta6_leonida_sunrise_alpine.html!');
+    } catch (e) {
+      alert('Download failed in this preview frame: ' + e.message);
+    }
+  };
+
+  if (typeof THREE === 'undefined') {
+    document.body.innerHTML = '<div style="padding:40px;color:#fff;font-family:sans-serif"><h2>Three.js failed to load.</h2><p>Check internet connection and reload.</p></div>';
+    return;
+  }
+
+  // =========================================================================
+  // 1. CONSTANTS, SEEDED PRNG & TOWN STREAMING CONFIG
+  // =========================================================================
+  const WATER_Y = 0.0;
+  const LAND_Y = 0.85;
+  const SECTOR_SIZE = 380; // Local coords [-190..+190] per town!
+  const HALF_SEC = SECTOR_SIZE / 2;
+
+  const WATER_PATH_PTS = [
+    [48, 75], [76, 66], [104, 48], [130, 22], [150, -6]
+  ];
+
+  const GAME = {
+    started: false,
+    paused: false,
+    time: 0,
+    timeOfDayIndex: 0,
+    weatherMode: 'clear', // 'clear' | 'rain' | 'after_rain' | 'snow'
+    weatherTimer: 0,
+    wetness: 0.0,     // 0..1 road glossy reflection
+    puddleLevel: 0.0, // 0..1 visible 3D puddles
+    snowLevel: 0.0,   // 0..1 snow accumulation
+    cash: 1200,
+    wanted: 0,
+    wantedTimer: 0,
+    insideBuilding: null,
+    savedExteriorPos: new THREE.Vector3(32, LAND_Y, 48),
+    savedExteriorYaw: -Math.PI * 0.45,
+    radioOn: false,
+    activeMission: null,
+    completedMissions: {},
+    activeChallenge: null,
+    missionData: {},
+    waypoint: null,
+    curTX: 0,
+    curTZ: 0,
+    lastAnnouncedKey: '0,0'
+  };
+
+  const TIME_PRESETS = [
+    { name: '06:15 SUNRISE', sunElev: 0.14, sunAzim: -0.18, skyTop: 0x1d1646, skyMid: 0xc84b7a, skyHorizon: 0xff9e3d, fog: 0xd9806c, fogDensity: 0.0027, sunColor: 0xffb56b, sunInt: 1.45, hemiSky: 0xff9e7d, hemiGround: 0x2a2444, hemiInt: 0.80 },
+    { name: '10:00 TROPICAL DAY', sunElev: 0.68, sunAzim: -0.32, skyTop: 0x1368aa, skyMid: 0x48bfe3, skyHorizon: 0xcaf0f8, fog: 0x90e0ef, fogDensity: 0.0018, sunColor: 0xfff5db, sunInt: 1.55, hemiSky: 0xa2d2ff, hemiGround: 0x455a64, hemiInt: 0.88 },
+    { name: '18:40 SUNSET GLOW', sunElev: 0.10, sunAzim: 0.35, skyTop: 0x190b33, skyMid: 0x9d174d, skyHorizon: 0xfb7185, fog: 0x9e3b68, fogDensity: 0.0029, sunColor: 0xff6b6b, sunInt: 1.25, hemiSky: 0xf472b6, hemiGround: 0x241236, hemiInt: 0.68 },
+    { name: '23:15 NEON NIGHT', sunElev: -0.12, sunAzim: 0.0, skyTop: 0x050314, skyMid: 0x110c2e, skyHorizon: 0x291749, fog: 0x0e0a24, fogDensity: 0.0034, sunColor: 0x7b9acc, sunInt: 0.45, hemiSky: 0x3b2d6b, hemiGround: 0x090714, hemiInt: 0.50 }
+  ];
+
+  const ITALY_COAST_NAMES = [
+    'PORTOFINO COVE', 'BELLAGIO BAY', 'AMALFI PALMS', 'SAN MARCO MARINA',
+    'POSITANO SUNRISE', 'RIMINI BEACH', 'SORRENTO HARBOR', 'TAORMINA COAST'
+  ];
+  const ITALY_ALPINE_NAMES = [
+    "CORTINA D'ORO", 'MONTE VERONA', 'BELLUNO ALPS', 'COMO VALLE',
+    'FIRENZE RIDGE', 'TORINO PINES', 'TRENTO DOLOMITI', 'BERGAMO ALTA'
+  ];
+  const ISLAND_NAMES = ['ISOLA CAPRI', 'ELBA KEY', 'SARDEGNA REEF', 'MURANO KEY'];
+
+  function hashCoords(tx, tz) {
+    let h = (tx * 374761393 + tz * 668265263) ^ 0x5bf03635;
+    h = (h ^ (h >> 13)) * 1274126177;
+    return (h ^ (h >> 16)) >>> 0;
+  }
+  function makeRng(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function getTownMeta(tx, tz) {
+    if (tx === 0 && tz === 0) {
+      return { name: 'LEONIDA BAY', subtitle: 'PORTA DEL SOLE • SKI & SEA', biome: 'coast_ski', hasOcean: true, hasSki: true, skiPos: [-115, -162] };
+    }
+    const seed = hashCoords(tx, tz);
+    if (tx > 0) {
+      const idx = seed % ISLAND_NAMES.length;
+      return { name: ISLAND_NAMES[idx], subtitle: 'ISOLA ITALIANA • ARCHIPELAGO', biome: 'island', hasOcean: true, hasSki: false, skiPos: null };
+    }
+    if (tx === 0) {
+      const idx = seed % ITALY_COAST_NAMES.length;
+      const hasSki = (Math.abs(tz) % 2 === 1);
+      return { name: ITALY_COAST_NAMES[idx], subtitle: 'ITALIA COASTLINE • RIVIERA', biome: 'coast', hasOcean: true, hasSki, skiPos: hasSki ? [-115, -162] : null };
+    }
+    const idx = seed % ITALY_ALPINE_NAMES.length;
+    const hasSki = ((seed % 3) !== 0) || (tx === -1 && tz === 0);
+    return { name: ITALY_ALPINE_NAMES[idx], subtitle: 'ITALIA ALPINA • MONTE SKI', biome: 'alpine', hasOcean: false, hasSki, skiPos: hasSki ? [-115, 30] : null };
+  }
+
+  // =========================================================================
+  // 2. QUIZ BANK
+  // =========================================================================
+  const QUIZ_BANK = {
+    street: [
+      { cat: "WEATHER & WET ROADS", q: "What realistic road condition appears right after a rainstorm stops in Leonida?", opts: ["Glossy wet asphalt & splashing puddles", "Roads turn into lava", "Cars float upward", "Bridges vanish"], a: 0, info: "Wet roads reflect sunrise light and puddles splash under your tires until drying!" },
+      { cat: "MONTE D'ORO SKIING", q: "How do Golden Skis help when equipped on your feet ([K]) on Monte d'Oro?", opts: ["Accelerate downhill with gravity carving & ramp jumps", "Only work underwater", "Disable steering completely", "Turn cars into boats"], a: 0, info: "Lean with A/D to carve S-turns and hit Space on ski ramps for big air!" },
+      { cat: "WATER-PATH PHYSICS", q: "When driving across the shallow Tidal Water Path to Smuggler's Key, what happens?", opts: ["Hydrodynamic drag & tire splash slip", "Engine explodes instantly", "Zero water interaction", "Car climbs vertically"], a: 0, info: "Shallow surf adds realistic drag and spray—4x4 Sandkings handle it best!" },
+      { cat: "ITALIAN STREAMING TOWNS", q: "What happens when you drive out any highway past a Town Welcome Sign?", opts: ["Next town auto-generates & old town unloads cleanly", "Game ends at a dead wall", "Cars freeze forever", "All cash resets"], a: 0, info: "Old towns save every parked car and state before unloading so they return exactly as left!" },
+      { cat: "BOATING REALISM", q: "Why should a speedboat throttle carefully on tall ocean wave crests?", opts: ["Hull catches air & pitches with 4-point buoyancy", "Boats cannot steer on ocean waves", "Waves pull boats backward", "Motors freeze in sunshine"], a: 0, info: "4-point buoyancy models bow, stern, port, and starboard wave heights!" },
+      { cat: "DRIVING REALISM", q: "How does tapping Spacebar while turning a sports car affect corners?", opts: ["Induces rear drift oversteer", "Doubles boat speed", "Stops time", "Drops an anchor"], a: 0, info: "Handbrake breaks rear traction cleanly for stylish corners!" }
+    ],
+    vault: [
+      { cat: "VAULT SECURITY HACK", q: "Firewall Node 1: Which encrypted relay must be spoofed for Coral Bank?", opts: ["TCP 443 TLS Tunnel", "AM Radio 103", "Buoy Beacon", "Ski Lift Cable"], a: 0, info: "Encrypted tunnel established!" },
+      { cat: "VAULT SECURITY HACK", q: "Laser Grid Timing: If beams sweep every 4.0s with a 1.2s gap, safe cross time is?", opts: ["Under 1.2 seconds", "Exactly 4.5 seconds", "8 seconds", "Never"], a: 0, info: "Clean dash through the blind window!" },
+      { cat: "VAULT SECURITY HACK", q: "Extraction Plan: Fastest way to ditch LCPD from Downtown Harbor?", opts: ["Speedboat or Water-Path out to Sea", "Wait in lobby", "Walk in circles", "Park on bridge"], a: 0, info: "Ocean escape shakes city police cruisers!" }
+    ],
+    bouncer: [
+      { cat: "CLUB NEON VIP CHECK", q: "Which neon gang patrols South Strip outside Club Neon?", opts: ["Coral Snakes (Neon Magenta)", "Alpine Bears", "Submarine Crew", "Taxi Guild"], a: 0, info: "Coral Snakes wear neon magenta jackets!" },
+      { cat: "CLUB NEON VIP CHECK", q: "Which key toggles your Golden Skis onto your feet?", opts: ["K Key", "P Key", "B Key", "Z Key"], a: 0, info: "Press [K] anytime once unlocked (available right at spawn/Ski Lodge!)." },
+      { cat: "CLUB NEON VIP CHECK", q: "What does Starlight Safe House restore when you rest inside?", opts: ["100% HP and clears Wanted Stars", "Only gives ski wax", "Changes town name", "Sells cars"], a: 0, info: "Resting at the Safe House heals completely and cools police heat!" }
+    ]
+  };
+
+  // =========================================================================
+  // 3. PROCEDURAL WEB AUDIO ENGINE
+  // =========================================================================
+  class SoundFX {
+    constructor() { this.ctx = null; this.master = null; this.radioTimer = null; this.radioStep = 0; }
+    init() {
+      if (this.ctx) return;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.26;
+        this.master.connect(this.ctx.destination);
+
+        this.engineOsc = this.ctx.createOscillator();
+        this.engineOsc.type = 'sawtooth';
+        this.engineOsc.frequency.value = 50;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'lowpass'; filt.frequency.value = 250;
+        this.engineGain = this.ctx.createGain();
+        this.engineGain.gain.value = 0;
+        this.engineOsc.connect(filt); filt.connect(this.engineGain); this.engineGain.connect(this.master);
+        this.engineOsc.start();
+
+        const bufSize = this.ctx.sampleRate * 1.5;
+        this.noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+        const data = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+
+        this.splashSrc = this.ctx.createBufferSource();
+        this.splashSrc.buffer = this.noiseBuf; this.splashSrc.loop = true;
+        const sFilt = this.ctx.createBiquadFilter();
+        sFilt.type = 'bandpass'; sFilt.frequency.value = 1150;
+        this.splashGain = this.ctx.createGain();
+        this.splashGain.gain.value = 0;
+        this.splashSrc.connect(sFilt); sFilt.connect(this.splashGain); this.splashGain.connect(this.master);
+        this.splashSrc.start();
+      } catch (e) {}
+    }
+    resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); }
+    updateAmbient(vehActive, speedNorm, isBoat, waterSplash, rainLevel) {
+      if (!this.ctx || !this.engineGain) return;
+      const now = this.ctx.currentTime;
+      if (vehActive) {
+        this.engineOsc.frequency.setTargetAtTime((isBoat ? 68 : 48) + speedNorm * 115, now, 0.05);
+        this.engineGain.gain.setTargetAtTime(0.05 + speedNorm * 0.08, now, 0.06);
+      } else {
+        this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+      }
+      const sVol = Math.max(waterSplash ? Math.min(0.14, speedNorm * 0.14) : 0, rainLevel * 0.05);
+      this.splashGain.gain.setTargetAtTime(sVol, now, 0.08);
+    }
+    playShoot(isSMG) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass';
+      f.frequency.setValueAtTime(isSMG ? 2400 : 1800, now);
+      f.frequency.exponentialRampToValueAtTime(180, now + 0.11);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(isSMG ? 0.3 : 0.42, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      src.connect(f); f.connect(g); g.connect(this.master);
+      src.start(now); src.stop(now + 0.13);
+    }
+    playTone(freq, dur = 0.15, type = 'triangle', vol = 0.22) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const o = this.ctx.createOscillator(); const g = this.ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      o.connect(g); g.connect(this.master); o.start(now); o.stop(now + dur + 0.02);
+    }
+    playCash() { this.playTone(880, 0.09, 'sine', 0.2); setTimeout(() => this.playTone(1318, 0.16, 'sine', 0.2), 70); }
+    playQuizGood() { [523,659,784,1046].forEach((f,i) => setTimeout(() => this.playTone(f,0.16,'triangle',0.2), i*75)); }
+    playQuizBad() { this.playTone(220,0.2,'sawtooth',0.2); setTimeout(() => this.playTone(155,0.28,'sawtooth',0.2), 140); }
+    playHorn() { this.playTone(340, 0.2, 'sawtooth', 0.17); this.playTone(425, 0.2, 'sawtooth', 0.15); }
+    playExplosion() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(520, now);
+      f.frequency.exponentialRampToValueAtTime(50, now + 0.55);
+      const g = this.ctx.createGain(); g.gain.setValueAtTime(0.6, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+      src.connect(f); f.connect(g); g.connect(this.master); src.start(now); src.stop(now + 0.62);
+    }
+    toggleRadio(on) {
+      if (this.radioTimer) { clearInterval(this.radioTimer); this.radioTimer = null; }
+      if (!on || !this.ctx) return;
+      const bass = [110, 110, 130.8, 130.8, 146.8, 146.8, 123.5, 130.8];
+      const arp  = [440, 523.2, 659.2, 523.2, 587.3, 659.2, 783.9, 659.2];
+      this.radioTimer = setInterval(() => {
+        if (!GAME.started || GAME.paused) return;
+        const idx = this.radioStep % 8;
+        this.playTone(bass[idx], 0.21, 'sawtooth', 0.10);
+        if (this.radioStep % 2 === 0) this.playTone(arp[idx], 0.16, 'triangle', 0.07);
+        this.radioStep++;
+      }, 240);
+    }
+  }
+  const sfx = new SoundFX();
+
+  // =========================================================================
+  // 4. MULTI-TOWN TERRAIN, SKI MOUNTAIN, WATER PATH, CANAL & WAVE MATH
+  // =========================================================================
+  function clamp(v, min, max) { return v < min ? min : (v > max ? max : v); }
+  function smoothstep(e0, e1, x) {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  function distToSegment(px, pz, ax, az, bx, bz) {
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    if (l2 === 0) return Math.hypot(px - ax, pz - az);
+    const t = clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1);
+    return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+  }
+  function distToWaterPathLocal(lx, lz) {
+    let minD = 9999;
+    for (let i = 0; i < WATER_PATH_PTS.length - 1; i++) {
+      const a = WATER_PATH_PTS[i], b = WATER_PATH_PTS[i + 1];
+      const d = distToSegment(lx, lz, a[0], a[1], b[0], b[1]);
+      if (d < minD) minD = d;
+    }
+    return minD;
+  }
+
+  function getSectorCoords(x, z) {
+    const tx = Math.round(x / SECTOR_SIZE);
+    const tz = Math.round(z / SECTOR_SIZE);
+    return { tx, tz, lx: x - tx * SECTOR_SIZE, lz: z - tz * SECTOR_SIZE };
+  }
+
+  // Synchronized with GLSL wave shader
+  function getWaveDamp(x, z) {
+    const { tx, lx, lz } = getSectorCoords(x, z);
+    if (tx < 0) return 0.12;
+    if (tx === 0 && lx < 64 && lz > -74 && lz < -36) return 0.14;
+    if (tx === 0) {
+      const shore = smoothstep(42.0, 96.0, lx);
+      let damp = 0.08 + 0.92 * shore;
+      const wpD = distToWaterPathLocal(lx, lz);
+      if (wpD < 13.0) damp *= (1.0 - 0.65 * (1.0 - smoothstep(5.0, 13.0, wpD)));
+      return damp;
+    }
+    return 0.95;
+  }
+
+  function getWaveHeight(x, z, time) {
+    const damp = getWaveDamp(x, z);
+    const w1 = Math.sin((x * 0.92 + z * 0.39) * 0.085 + time * 1.65) * 0.54;
+    const w2 = Math.sin((x * 0.78 - z * 0.62) * 0.145 + time * 2.15) * 0.28;
+    const w3 = Math.sin((x * 0.35 + z * 0.93) * 0.240 + time * 2.85) * 0.13;
+    const w4 = Math.sin((-x * 0.52 + z * 0.85) * 0.380 + time * 3.40) * 0.06;
+    return WATER_Y + (w1 + w2 + w3 + w4) * damp;
+  }
+
+  function getSkiMountainHeight(lx, lz, meta) {
+    if (!meta.hasSki || !meta.skiPos) return 0;
+    const [sx, sz] = meta.skiPos;
+    if (meta.biome === 'alpine') {
+      // Big Dolomite Ski Peak in central-west block [-148..-84, -10..68]
+      const dx = (lx - sx) / 34;
+      const dz = (lz - (sz - 12)) / 36;
+      const r2 = dx * dx + dz * dz;
+      if (r2 >= 1.0) return 0;
+      const mound = Math.pow(1 - r2, 1.5) * 40.0;
+      // Add smooth ski-jump lip near south base (lz ~ 52)
+      const lipD = Math.hypot(lx - sx, lz - (sz + 24));
+      const jumpBump = lipD < 7.5 ? (1 - lipD / 7.5) * 3.0 : 0;
+      return mound + jumpBump;
+    } else {
+      // Coastal Ski Mountain (Monte d'Oro) in NW block [-148..-82, -184..-133]
+      const dx = (lx - sx) / 33;
+      const dz = (lz - sz) / 27;
+      const r2 = dx * dx + dz * dz;
+      if (r2 >= 1.0) return 0;
+      const mound = Math.pow(1 - r2, 1.45) * 31.0;
+      const lipD = Math.hypot(lx - sx, lz - (sz + 18));
+      const jumpBump = lipD < 7.0 ? (1 - lipD / 7.0) * 2.6 : 0;
+      return mound + jumpBump;
+    }
+  }
+
+  function getTerrainHeight(x, z) {
+    const { tx, tz, lx, lz } = getSectorCoords(x, z);
+    const meta = getTownMeta(tx, tz);
+
+    if (meta.biome === 'island') {
+      // Island centered at (0,0) with causeway roads along N/S & E/W
+      const dIsl = Math.hypot(lx * 0.85, lz * 0.9);
+      let h = dIsl < 62 ? -5.5 + 6.5 * (1 - smoothstep(38, 62, dIsl)) : -5.5;
+      // Shallow water path roads linking out to edges along lz=75 & lz=-15 & lx=16
+      if (Math.abs(lz - 75) < 9 || Math.abs(lz + 15) < 9 || Math.abs(lx - 16) < 9) {
+        h = Math.max(h, -0.22);
+      }
+      return h;
+    }
+
+    // Canal along lz = -55
+    if ((tx < 0 || lx < 64) && lz > -72 && lz < -38) {
+      const bankD = Math.min(Math.abs(lz + 72), Math.abs(lz + 38));
+      const cT = smoothstep(0, 4.5, bankD);
+      return LAND_Y * (1 - cT) + (-3.8) * cT;
+    }
+
+    // Coastal beach & ocean if town hasOcean
+    let baseH = LAND_Y;
+    if (meta.hasOcean) {
+      const islD = Math.hypot((lx - 162) * 0.95, (lz + 18) * 1.05);
+      if (islD < 34) {
+        return -5.5 + 6.55 * (1 - smoothstep(18, 34, islD));
+      }
+      if (lx > 40) {
+        const coastT = smoothstep(40, 66, lx);
+        baseH = LAND_Y * (1 - coastT) + (-0.55) * coastT;
+        if (lx > 66) baseH = (-0.55) * (1 - smoothstep(66, 92, lx)) + (-6.0) * smoothstep(66, 92, lx);
+      }
+      const wpD = distToWaterPathLocal(lx, lz);
+      if (wpD < 12.5 && lx > 48) {
+        const blend = 1.0 - smoothstep(7.2, 12.5, wpD);
+        baseH = Math.max(baseH, baseH * (1 - blend) + (-0.22) * blend);
+      }
+      // East connecting Water-Path highway at lz = 75 to Island sector!
+      if (Math.abs(lz - 75) < 9.5 && lx > 48) {
+        baseH = Math.max(baseH, -0.22);
+      }
+    }
+
+    baseH += getSkiMountainHeight(lx, lz, meta);
+    return baseH;
+  }
+
+  const BRIDGES_LOCAL = [{ x: 16, hw: 7.4 }, { x: -75, hw: 7.4 }, { x: -155, hw: 7.4 }];
+  function getBridgeHeightAt(x, z) {
+    const { tx, lx, lz } = getSectorCoords(x, z);
+    if (tx > 0) return null;
+    for (const b of BRIDGES_LOCAL) {
+      if (Math.abs(lx - b.x) <= b.hw && lz >= -76 && lz <= -34) {
+        const dC = Math.abs(lz + 55);
+        if (dC <= 10) return 5.1;
+        return LAND_Y + (5.1 - LAND_Y) * (1.0 - smoothstep(10, 21, dC));
+      }
+    }
+    return null;
+  }
+
+  const PIERS_LOCAL = [
+    { minX: 40, maxX: 96, minZ: -20, maxZ: -10, y: 1.05 },
+    { minX: 132, maxX: 150, minZ: -38, maxZ: -29, y: 1.05 },
+    { minX: -36, maxX: -12, minZ: -44, maxZ: -36, y: 1.05 }
+  ];
+  function getPierHeightAt(x, z) {
+    const { tx, lx, lz } = getSectorCoords(x, z);
+    if (tx !== 0) return null;
+    for (const p of PIERS_LOCAL) {
+      if (lx >= p.minX && lx <= p.maxX && lz >= p.minZ && lz <= p.maxZ) return p.y;
+    }
+    return null;
+  }
+
+  function getSurfaceHeight(x, z, currentY = 1.0) {
+    const terr = getTerrainHeight(x, z);
+    const pier = getPierHeightAt(x, z);
+    const bridge = getBridgeHeightAt(x, z);
+    let h = terr;
+    if (pier !== null && currentY >= 0.25) h = Math.max(h, pier);
+    if (bridge !== null) {
+      const { lz } = getSectorCoords(x, z);
+      if (currentY > 1.25 || Math.abs(lz + 55) > 13.5) h = Math.max(h, bridge);
+    }
+    return h;
+  }
+
+  // =========================================================================
+  // 5. PROCEDURAL TEXTURES & SHARED WET ROAD MATERIALS
+  // =========================================================================
+  function makeCanvasTex(w, h, drawFn, repX = 1, repY = 1) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    drawFn(c.getContext('2d'), w, h);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repX, repY);
+    return tex;
+  }
+
+  function createAsphaltTex(repLen) {
+    return makeCanvasTex(128, 256, (g, w, h) => {
+      g.fillStyle = '#2a2e3b'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 450; i++) {
+        g.fillStyle = `rgba(255,255,255,${Math.random() * 0.045})`;
+        g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      }
+      g.fillStyle = '#e2e8f0'; g.fillRect(0, 0, 7, h); g.fillRect(w - 7, 0, 7, h);
+      g.fillStyle = '#ffb703';
+      for (let y = 10; y < h; y += 44) g.fillRect(w / 2 - 3, y, 6, 24);
+    }, 1, repLen);
+  }
+
+  const roadTexLong = createAsphaltTex(12);
+  const roadTexShort = createAsphaltTex(6);
+  const roadMatLong = new THREE.MeshPhongMaterial({ map: roadTexLong, color: 0xffffff, specular: 0x111111, shininess: 8 });
+  const roadMatShort = new THREE.MeshPhongMaterial({ map: roadTexShort, color: 0xffffff, specular: 0x111111, shininess: 8 });
+  const bridgeRoadMat = new THREE.MeshPhongMaterial({ color: 0x383e4c, specular: 0x111111, shininess: 8 });
+  const sidewalkMat = new THREE.MeshPhongMaterial({ color: 0x94a3b8, specular: 0x111111, shininess: 6 });
+
+  const woodTex = makeCanvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#8b5e3c'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#5c3a21'; g.lineWidth = 2;
+    for (let y = 0; y < h; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  }, 4, 2);
+  const pierMat = new THREE.MeshLambertMaterial({ map: woodTex });
+
+  const buildingTexCache = {};
+  function getBuildingTex(baseColor, winColor) {
+    const key = baseColor + '_' + winColor;
+    if (buildingTexCache[key]) return buildingTexCache[key];
+    const tex = makeCanvasTex(128, 256, (g, w, h) => {
+      g.fillStyle = baseColor; g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(0, h - 24, w, 24);
+      for (let y = 18; y < h - 30; y += 26) {
+        for (let x = 12; x < w - 16; x += 24) {
+          g.fillStyle = Math.random() > 0.24 ? winColor : '#1b1d33';
+          g.fillRect(x, y, 14, 16);
+        }
+      }
+    }, 1, 1);
+    buildingTexCache[key] = tex;
+    return tex;
+  }
+
+  function makeWelcomeSignTex(townName, subtitle) {
+    return makeCanvasTex(512, 160, (g, w, h) => {
+      g.fillStyle = '#14112e'; g.fillRect(0, 0, w, h);
+      // Italian tricolor top bar + Leonida neon border
+      g.fillStyle = '#009246'; g.fillRect(0, 0, w / 3, 14);
+      g.fillStyle = '#ffffff'; g.fillRect(w / 3, 0, w / 3, 14);
+      g.fillStyle = '#ce2b37'; g.fillRect((2 * w) / 3, 0, w / 3, 14);
+      g.strokeStyle = '#00f5d4'; g.lineWidth = 6; g.strokeRect(4, 16, w - 8, h - 20);
+      g.fillStyle = '#ffb703'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center';
+      g.fillText('BENVENUTO A / WELCOME TO', w / 2, 52);
+      g.fillStyle = '#ffffff'; g.font = '900 42px sans-serif';
+      g.fillText(townName, w / 2, 102);
+      g.fillStyle = '#00f5d4'; g.font = 'bold 17px sans-serif';
+      g.fillText(subtitle, w / 2, 136);
+    }, 1, 1);
+  }
+
+  // =========================================================================
+  // 6. SCENE, SUNRISE SKY, OCEAN WAVES & RAIN/SNOW PARTICLE CLOUDS
+  // =========================================================================
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.2, 950);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.getElementById('game-container').appendChild(renderer.domElement);
+
+  const worldGroup = new THREE.Group();
+  scene.add(worldGroup);
+
+  const hemiLight = new THREE.HemisphereLight(0xff9e7d, 0x2a2444, 0.8);
+  scene.add(hemiLight);
+  const sunLight = new THREE.DirectionalLight(0xffb56b, 1.45);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 420;
+  sunLight.shadow.camera.left = -140; sunLight.shadow.camera.right = 140;
+  sunLight.shadow.camera.top = 140; sunLight.shadow.camera.bottom = -140;
+  scene.add(sunLight); scene.add(sunLight.target);
+
+  // Sky Dome Shader
+  const skyUniforms = {
+    uTopColor: { value: new THREE.Color(0x1d1646) },
+    uMidColor: { value: new THREE.Color(0xc84b7a) },
+    uHorizonColor: { value: new THREE.Color(0xff9e3d) },
+    uSunDir: { value: new THREE.Vector3(0.95, 0.14, -0.18).normalize() },
+    uTime: { value: 0 },
+    uNight: { value: 0 },
+    uStorm: { value: 0 }
+  };
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms: skyUniforms, side: THREE.BackSide, depthWrite: false,
+    vertexShader: `varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform vec3 uTopColor, uMidColor, uHorizonColor, uSunDir;
+      uniform float uTime, uNight, uStorm;
+      varying vec3 vDir;
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      void main() {
+        vec3 dir = normalize(vDir);
+        float h = clamp(dir.y, 0.0, 1.0);
+        vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.25, h));
+        col = mix(col, uTopColor, smoothstep(0.24, 0.78, h));
+        float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+        float corona = (pow(sunDot, 10.0)*0.55 + pow(sunDot, 42.0)*0.7) * (1.0 - uStorm*0.7);
+        float disc = smoothstep(0.9965, 0.9985, sunDot) * (1.0 - uStorm*0.85);
+        col += vec3(1.0, 0.65, 0.28)*corona*(1.0 - uNight*0.75);
+        col += vec3(1.0, 0.95, 0.8)*disc*1.6*(1.0 - uNight*0.85);
+        if (dir.y > 0.02) {
+          vec2 uv = dir.xz / (dir.y + 0.18) * 1.4 + vec2(uTime*0.018, uTime*0.007);
+          float c = smoothstep(0.54 - uStorm*0.25, 0.9, (sin(uv.x*2.1+sin(uv.y*1.7))*0.5+0.5)*(cos(uv.y*3.2-sin(uv.x*2.3))*0.5+0.5));
+          vec3 cCol = mix(uMidColor*1.3, vec3(0.45,0.5,0.6), uStorm*0.75);
+          col = mix(col, cCol, c * (0.36 + uStorm*0.4));
+        }
+        col = mix(col, vec3(0.32, 0.36, 0.44), uStorm * 0.42);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+  const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(660, 32, 20), skyMat);
+  scene.add(skyMesh);
+
+  // Ocean Mesh (follows player's Z sector so ocean runs infinitely N-S along the coast!)
+  const oceanUniforms = {
+    uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0.95, 0.14, -0.18).normalize() },
+    uSunColor: { value: new THREE.Color(0xffb56b) },
+    uSkyHorizon: { value: new THREE.Color(0xff9e3d) },
+    uDeepColor: { value: new THREE.Color(0x04395e) },
+    uShallowColor: { value: new THREE.Color(0x00c2ba) },
+    uFogColor: { value: new THREE.Color(0xd9806c) },
+    uFogDensity: { value: 0.0027 }
+  };
+  const oceanMat = new THREE.ShaderMaterial({
+    uniforms: oceanUniforms, transparent: true,
+    vertexShader: `
+      uniform float uTime;
+      varying vec3 vWorldPos, vNormal;
+      varying float vFoam;
+      float distSeg(vec2 p, vec2 a, vec2 b){ vec2 ab=b-a; float t=clamp(dot(p-a,ab)/dot(ab,ab),0.0,1.0); return length(p-(a+ab*t)); }
+      float wpDist(vec2 p){
+        float d=distSeg(p,vec2(48.0,75.0),vec2(76.0,66.0));
+        d=min(d,distSeg(p,vec2(76.0,66.0),vec2(104.0,48.0)));
+        d=min(d,distSeg(p,vec2(104.0,48.0),vec2(130.0,22.0)));
+        return min(d,distSeg(p,vec2(130.0,22.0),vec2(150.0,-6.0)));
+      }
+      float waveDamp(vec2 xz){
+        vec2 loc = vec2(xz.x, mod(xz.y + 190.0, 380.0) - 190.0);
+        if (loc.x < 0.0) return 0.12;
+        if (loc.x < 64.0 && loc.y > -74.0 && loc.y < -36.0) return 0.14;
+        float shore = smoothstep(42.0, 96.0, loc.x);
+        float damp = 0.08 + 0.92 * shore;
+        float wp = wpDist(loc);
+        if (wp < 13.0) damp *= (1.0 - 0.65 * (1.0 - smoothstep(5.0, 13.0, wp)));
+        return damp;
+      }
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec2 xz = wp.xz;
+        float damp = waveDamp(xz);
+        float p1 = (xz.x*0.92 + xz.y*0.39)*0.085 + uTime*1.65;
+        float p2 = (xz.x*0.78 - xz.y*0.62)*0.145 + uTime*2.15;
+        float p3 = (xz.x*0.35 + xz.y*0.93)*0.240 + uTime*2.85;
+        float p4 = (-xz.x*0.52 + xz.y*0.85)*0.380 + uTime*3.40;
+        float h = (sin(p1)*0.54 + sin(p2)*0.28 + sin(p3)*0.13 + sin(p4)*0.06)*damp;
+        float dHx = (cos(p1)*0.54*0.085*0.92 + cos(p2)*0.28*0.145*0.78 + cos(p3)*0.13*0.240*0.35 - cos(p4)*0.06*0.380*0.52)*damp;
+        float dHz = (cos(p1)*0.54*0.085*0.39 - cos(p2)*0.28*0.145*0.62 + cos(p3)*0.13*0.240*0.93 + cos(p4)*0.06*0.380*0.85)*damp;
+        wp.y += h;
+        vWorldPos = wp.xyz;
+        vNormal = normalize(vec3(-dHx, 1.0, -dHz));
+        vFoam = smoothstep(0.32, 0.88, h / max(0.25, damp));
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime, uFogDensity;
+      uniform vec3 uSunDir, uSunColor, uSkyHorizon, uDeepColor, uShallowColor, uFogColor;
+      varying vec3 vWorldPos, vNormal;
+      varying float vFoam;
+      float distSeg(vec2 p, vec2 a, vec2 b){ vec2 ab=b-a; float t=clamp(dot(p-a,ab)/dot(ab,ab),0.0,1.0); return length(p-(a+ab*t)); }
+      void main() {
+        vec3 N = normalize(vNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 L = normalize(uSunDir);
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
+        vec2 loc = vec2(vWorldPos.x, mod(vWorldPos.z + 190.0, 380.0) - 190.0);
+        float shallowMix = 1.0 - smoothstep(45.0, 105.0, loc.x);
+        float wpD = min(distSeg(loc,vec2(48.0,75.0),vec2(76.0,66.0)), distSeg(loc,vec2(76.0,66.0),vec2(104.0,48.0)));
+        wpD = min(wpD, min(distSeg(loc,vec2(104.0,48.0),vec2(130.0,22.0)), distSeg(loc,vec2(130.0,22.0),vec2(150.0,-6.0))));
+        float wpGlow = 1.0 - smoothstep(4.5, 11.5, wpD);
+        shallowMix = max(shallowMix, wpGlow * 0.88);
+        vec3 waterCol = mix(uDeepColor, uShallowColor, shallowMix);
+        waterCol = mix(waterCol, uSkyHorizon * 0.9, fresnel * 0.72);
+        vec3 H = normalize(L + V);
+        waterCol += uSunColor * (pow(max(dot(N, H), 0.0), 130.0)*2.0 + pow(max(dot(N, H), 0.0), 22.0)*0.32);
+        float foam = clamp(vFoam*0.55 + smoothstep(58.0, 46.0, loc.x)*(sin(loc.x*0.9 - uTime*2.4)*0.5+0.5)*0.65, 0.0, 0.9);
+        waterCol = mix(waterCol, vec3(0.95,0.98,1.0), foam*0.75);
+        float alpha = mix(0.92, 0.64, max(shallowMix*0.8, wpGlow*0.85));
+        float dist = length(cameraPosition - vWorldPos);
+        waterCol = mix(waterCol, uFogColor, clamp(1.0 - exp(-uFogDensity*uFogDensity*dist*dist), 0.0, 1.0));
+        gl_FragColor = vec4(waterCol, alpha);
+      }
+    `
+  });
+  const oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(780, 920, 165, 165), oceanMat);
+  oceanMesh.rotation.x = -Math.PI / 2;
+  oceanMesh.position.set(220, WATER_Y, 0);
+  scene.add(oceanMesh);
+
+  // 3D Rain & Snow Particle Systems (1400 particles each, anchored around camera)
+  function buildPrecipSystem(count, color, size) {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 90;
+      pos[i * 3 + 1] = Math.random() * 44;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ color, size, transparent: true, opacity: 0.78 });
+    const pts = new THREE.Points(geo, mat);
+    pts.visible = false;
+    scene.add(pts);
+    return pts;
+  }
+  const rainSystem = buildPrecipSystem(1400, 0xa8dadc, 0.26);
+  const snowSystem = buildPrecipSystem(1400, 0xffffff, 0.42);
+
+  // =========================================================================
+  // 7. STREAMING TOWN ENGINE (AUTO-GENERATE, AUTO-DELETE & EXACT RESTORE!)
+  // =========================================================================
+  const loadedSectors = new Map();       // key -> sector object
+  const savedSectorStates = new Map();   // key -> saved vehicles, puddles, pickups, npcs
+  const buildingEntries = [];
+  const quizKiosks = [];
+  const challengeSpots = [];
+  const pickupItems = [];
+  const vehicles = [];
+  const npcs = [];
+  const seagullFlock = [];
+
+  // Global Seagulls gliding near coast
+  for (let i = 0; i < 10; i++) {
+    const bird = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.45), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    scene.add(bird);
+    seagullFlock.push({ mesh: bird, phase: i * 0.8, rad: 18 + i * 3, speed: 0.4 + (i % 3) * 0.1 });
+  }
+
+  function addRoadToGroup(grp, x, z, w, len, horizontal) {
+    const geo = new THREE.PlaneGeometry(w, len);
+    geo.rotateX(-Math.PI / 2);
+    const mat = len > 130 ? roadMatLong : roadMatShort;
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, LAND_Y + 0.032, z);
+    if (horizontal) m.rotation.y = Math.PI / 2;
+    m.receiveShadow = true;
+    grp.add(m);
+  }
+
+  function addDetailedProps(grp, sector, ox, oz, rng, meta) {
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+
+    // Traffic Lights & Streetlamps at intersections
+    [16, -75].forEach(ix => {
+      [-15, 75].forEach(iz => {
+        const px = ox + ix + 8.5, pz = oz + iz + 8.5;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 6.2, 6), poleMat);
+        pole.position.set(px, LAND_Y + 3.1, pz);
+        grp.add(pole);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.22, 0.22), poleMat);
+        arm.position.set(px - 1.4, LAND_Y + 5.8, pz);
+        grp.add(arm);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.4, 0.55), poleMat);
+        box.position.set(px - 2.4, LAND_Y + 5.2, pz);
+        grp.add(box);
+        const light = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 6), new THREE.MeshBasicMaterial({ color: 0x00f5d4 }));
+        light.position.set(px - 2.4, LAND_Y + 5.2, pz + 0.3);
+        grp.add(light);
+        sector.trafficLights.push(light);
+      });
+    });
+
+    // Streetlamps along Ocean Drive & Downtown
+    for (let z = -165; z <= 165; z += 42) {
+      if (z > -76 && z < -34) continue;
+      [24, -67].forEach(lx => {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 5.2, 6), poleMat);
+        p.position.set(ox + lx, LAND_Y + 2.6, oz + z);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 6), bulbMat);
+        bulb.position.set(ox + lx, LAND_Y + 5.3, oz + z);
+        grp.add(p, bulb);
+      });
+    }
+
+    // Coastal Beach Umbrellas & Lifeguard Tower
+    if (meta.hasOcean) {
+      for (let z = -150; z <= 150; z += 36) {
+        if (z > -76 && z < -34) continue;
+        const bx = ox + 46 + rng() * 5, bz = oz + z;
+        const by = getTerrainHeight(bx, bz);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.4, 5), poleMat);
+        stem.position.set(bx, by + 1.2, bz);
+        const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.9, 0.7, 7), new THREE.MeshLambertMaterial({ color: rng() > 0.5 ? 0xff2a85 : 0x00b4d8 }));
+        canopy.position.set(bx, by + 2.35, bz);
+        grp.add(stem, canopy);
+      }
+      // Lifeguard Tower
+      const lgy = getTerrainHeight(ox + 45, oz + 32);
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 3.2), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      tower.position.set(ox + 45, lgy + 3.2, oz + 32);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.4, 4), new THREE.MeshLambertMaterial({ color: 0xff2a85 }));
+      roof.position.set(ox + 45, lgy + 5.7, oz + 32); roof.rotation.y = Math.PI / 4;
+      grp.add(tower, roof);
+    } else {
+      // Italian Piazza Fountain at (-38, 28) in inland towns
+      const fx = ox - 38, fz = oz + 28;
+      const basin = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6.2, 1.2, 16), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }));
+      basin.position.set(fx, LAND_Y + 0.6, fz);
+      const wat = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 4.8, 0.9, 16), new THREE.MeshPhongMaterial({ color: 0x00b4d8, shininess: 100 }));
+      wat.position.set(fx, LAND_Y + 0.85, fz);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.1, 3.6, 8), new THREE.MeshLambertMaterial({ color: 0xf8fafc }));
+      spire.position.set(fx, LAND_Y + 2.2, fz);
+      grp.add(basin, wat, spire);
+    }
+
+    // 3D Rain Puddles on Roads & Plazas (scale dynamically with GAME.puddleLevel!)
+    const puddleMat = new THREE.MeshPhongMaterial({
+      color: 0x2c6e91, specular: 0xffd6a5, shininess: 140,
+      transparent: true, opacity: 0.78, depthWrite: false
+    });
+    for (let i = 0; i < 18; i++) {
+      const onVert = i % 2 === 0;
+      const px = ox + (onVert ? ([16, -75, -155][i % 3] + (rng() - 0.5) * 6) : (-145 + rng() * 165));
+      const pz = oz + (onVert ? (-160 + rng() * 320) : ([-125, -15, 75, 155][i % 4] + (rng() - 0.5) * 6));
+      if (pz > oz - 74 && pz < oz - 36) continue;
+      const rad = 2.6 + rng() * 2.8;
+      const pMesh = new THREE.Mesh(new THREE.CircleGeometry(rad, 14), puddleMat);
+      pMesh.rotation.x = -Math.PI / 2;
+      pMesh.position.set(px, LAND_Y + 0.048, pz);
+      pMesh.visible = false;
+      grp.add(pMesh);
+      sector.puddles.push({ x: px, z: pz, r: rad, mesh: pMesh });
+    }
+  }
+
+  function addWelcomeArch(grp, x, z, rotY, townName, subtitle) {
+    const postMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+    const pL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 8.5, 1.1), postMat);
+    const pR = new THREE.Mesh(new THREE.BoxGeometry(1.1, 8.5, 1.1), postMat);
+    const arch = new THREE.Group();
+    arch.position.set(x, LAND_Y, z);
+    arch.rotation.y = rotY;
+    pL.position.set(-9.2, 4.25, 0);
+    pR.position.set(9.2, 4.25, 0);
+    const tex = makeWelcomeSignTex(townName, subtitle);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(19.6, 4.6, 0.7), new THREE.MeshBasicMaterial({ map: tex }));
+    board.position.set(0, 7.6, 0);
+    arch.add(pL, pR, board);
+    grp.add(arch);
+  }
+
+  function addSkiMountainProps(grp, sector, ox, oz, meta) {
+    if (!meta.hasSki || !meta.skiPos) return;
+    const [sx, sz] = meta.skiPos;
+    const baseZ = meta.biome === 'alpine' ? sz + 26 : sz + 24;
+    const peakZ = meta.biome === 'alpine' ? sz - 12 : sz;
+
+    // Snow Pine Trees around ski slope
+    const pineMat = new THREE.MeshLambertMaterial({ color: 0x1b4332 });
+    const snowCapMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2;
+      const rad = 19 + (i % 3) * 6;
+      const px = ox + sx + Math.cos(ang) * rad;
+      const pz = oz + peakZ + Math.sin(ang) * (rad * 0.78);
+      const py = getTerrainHeight(px, pz);
+      if (py < 2.2) continue;
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 2.2, 5), trunkMat);
+      tr.position.set(px, py + 1.1, pz);
+      const c1 = new THREE.Mesh(new THREE.ConeGeometry(2.0, 4.5, 7), pineMat);
+      c1.position.set(px, py + 3.8, pz);
+      const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.5, 2.2, 7), snowCapMat);
+      c2.position.set(px, py + 5.2, pz);
+      grp.add(tr, c1, c2);
+    }
+
+    // Ski Lodge Chalet at Base
+    const lx = ox + sx - 12, lz = oz + baseZ + 2;
+    const ly = getTerrainHeight(lx, lz);
+    const lodge = new THREE.Mesh(new THREE.BoxGeometry(8, 4.5, 6), new THREE.MeshLambertMaterial({ color: 0x7f5539 }));
+    lodge.position.set(lx, ly + 2.25, lz);
+    const lRoof = new THREE.Mesh(new THREE.ConeGeometry(6.4, 3.0, 4), snowCapMat);
+    lRoof.position.set(lx, ly + 5.8, lz); lRoof.rotation.y = Math.PI / 4;
+    grp.add(lodge, lRoof);
+
+    // Ski Lift Towers & Moving Chairlift Gondola!
+    const pylonMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+    const p1x = ox + sx + 10, p1z = oz + baseZ;
+    const p2x = ox + sx + 4, p2z = oz + peakZ;
+    const y1 = getTerrainHeight(p1x, p1z), y2 = getTerrainHeight(p2x, p2z);
+    [[p1x, y1, p1z], [p2x, y2, p2z]].forEach(pt => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 7.5, 6), pylonMat);
+      m.position.set(pt[0], pt[1] + 3.75, pt[2]);
+      grp.add(m);
+    });
+    const chair = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.4, 1.8), new THREE.MeshBasicMaterial({ color: 0xff2a85 }));
+    grp.add(chair);
+    sector.skiLift = { chair, x1: p1x, y1: y1 + 6, z1: p1z, x2: p2x, y2: y2 + 6, z2: p2z };
+
+    // Red/Blue Slalom Flags down the ski run
+    for (let s = 0; s < 5; s++) {
+      const t = s / 4;
+      const fx = ox + sx + (s % 2 === 0 ? -4 : 4);
+      const fz = oz + peakZ + 6 + t * 18;
+      const fy = getTerrainHeight(fx, fz);
+      const flag = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.8, 5), new THREE.MeshBasicMaterial({ color: s % 2 === 0 ? 0xff0044 : 0x0088ff }));
+      flag.position.set(fx, fy + 1.4, fz);
+      grp.add(flag);
+    }
+
+    // GOLDEN SKIS RACK AT BASE & SUMMIT TROPHY!
+    [[ox + sx - 6, oz + baseZ + 3], [ox + sx, oz + peakZ]].forEach((pos, idx) => {
+      const py = getTerrainHeight(pos[0], pos[1]);
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.5, 0.5), new THREE.MeshBasicMaterial({ color: 0xffb703 }));
+      rack.position.set(pos[0], py + 0.9, pos[1]);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.14, 8, 18), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+      ring.rotation.x = Math.PI / 2; ring.position.set(pos[0], py + 0.35, pos[1]);
+      grp.add(rack, ring);
+      sector.skiRacks.push({ x: pos[0], z: pos[1], y: py, label: idx === 1 ? 'Summit Golden Skis Shrine' : 'Golden Skis Chalet Rack' });
+    });
+  }
+
+  function buildTownSector(tx, tz) {
+    const key = `${tx},${tz}`;
+    if (loadedSectors.has(key)) return;
+
+    const meta = getTownMeta(tx, tz);
+    const rng = makeRng(hashCoords(tx, tz));
+    const ox = tx * SECTOR_SIZE, oz = tz * SECTOR_SIZE;
+    const grp = new THREE.Group();
+    worldGroup.add(grp);
+
+    const sector = {
+      key, tx, tz, meta, group: grp,
+      colliders: [],
+      buildings: [],
+      kiosks: [],
+      challenges: [],
+      puddles: [],
+      trafficLights: [],
+      skiRacks: [],
+      skiLift: null,
+      terrainMat: null,
+      terrainGeo: null,
+      palmCanopies: []
+    };
+
+    // 1) Terrain Mesh
+    const segs = 68;
+    const tGeo = new THREE.PlaneGeometry(SECTOR_SIZE, SECTOR_SIZE, segs, segs);
+    tGeo.rotateX(-Math.PI / 2);
+    const pos = tGeo.attributes.position;
+    const cols = new Float32Array(pos.count * 3);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const lx = pos.getX(i), lz = pos.getZ(i);
+      const wx = ox + lx, wz = oz + lz;
+      const y = getTerrainHeight(wx, wz);
+      pos.setY(i, y);
+
+      if (y > 8.5) c.setHex(0xf8fafc); // Deep snow ski mountain!
+      else if (y > 2.4) c.setHex(0xe2e8f0);
+      else if (y < -1.5) c.setHex(0x093b52);
+      else if (meta.hasOcean && distToWaterPathLocal(lx, lz) < 11 && lx > 48) c.setHex(0xebd294);
+      else if (meta.hasOcean && lx > 36 && lx < 74) c.setHex(y > 0.15 ? 0xf2d096 : 0xc7ab73);
+      else if (meta.biome === 'alpine') c.setHex(0x3a8f5b);
+      else if (lx > 16 && meta.hasOcean) c.setHex(0x3a8f5b);
+      else c.setHex(0x3d4454);
+
+      cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+    }
+    tGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    tGeo.computeVertexNormals();
+    const tMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const tMesh = new THREE.Mesh(tGeo, tMat);
+    tMesh.position.set(ox, 0, oz);
+    tMesh.receiveShadow = true;
+    grp.add(tMesh);
+    sector.terrainGeo = tGeo; sector.terrainMat = tMat;
+
+    // 2) Connecting Roads running ALL THE WAY across the town border (+/-190)
+    if (meta.biome !== 'island') {
+      [16, -75, -155].forEach(rx => {
+        // Split around canal [-76..-34]
+        addRoadToGroup(grp, ox + rx, oz - 133, 14, 114, false);
+        addRoadToGroup(grp, ox + rx, oz + 78, 14, 224, false);
+      });
+      const maxX = meta.hasOcean ? 42 : 190;
+      const wEW = maxX + 190;
+      const cEW = (-190 + maxX) / 2;
+      [-125, -15, 75, 155].forEach(rz => {
+        addRoadToGroup(grp, ox + cEW, oz + rz, 14, wEW, true);
+      });
+
+      // Raised Sidewalk Curbs along Ocean Drive & Downtown
+      const swGeo = new THREE.BoxGeometry(8, 0.22, 92);
+      [-8, -50].forEach(sx => {
+        [30, 114].forEach(sz => {
+          const sw = new THREE.Mesh(swGeo, sidewalkMat);
+          sw.position.set(ox + sx, LAND_Y + 0.08, oz + sz);
+          sw.receiveShadow = true;
+          grp.add(sw);
+        });
+      });
+
+      // Canal Bridges
+      BRIDGES_LOCAL.forEach(b => {
+        const segsB = 18, bLen = 42;
+        const bGeo = new THREE.BoxGeometry(14.6, 0.65, bLen / segsB);
+        const railMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+        for (let i = 0; i < segsB; i++) {
+          const lz = -76 + (i + 0.5) * (bLen / segsB);
+          const y = getBridgeHeightAt(ox + b.x, oz + lz);
+          const ny = getBridgeHeightAt(ox + b.x, oz + lz + 0.5) || y;
+          const seg = new THREE.Mesh(bGeo, bridgeRoadMat);
+          seg.position.set(ox + b.x, y - 0.3, oz + lz);
+          seg.rotation.x = -Math.atan2(ny - y, 0.5);
+          seg.receiveShadow = true; seg.castShadow = true;
+          grp.add(seg);
+        }
+        [-69, -41].forEach(pz => [-7.2, 7.2].forEach(dx => {
+          const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.9, 8, 7), railMat);
+          pil.position.set(ox + b.x + dx, 1.0, oz + pz);
+          grp.add(pil);
+        }));
+      });
+
+      // Town Border Welcome Signs along ALL entering highways!
+      addWelcomeArch(grp, ox + 16, oz - 182, 0, meta.name, meta.subtitle);
+      addWelcomeArch(grp, ox + 16, oz + 182, Math.PI, meta.name, meta.subtitle);
+      addWelcomeArch(grp, ox - 182, oz + 75, Math.PI / 2, meta.name, meta.subtitle);
+      if (!meta.hasOcean) addWelcomeArch(grp, ox + 182, oz + 75, -Math.PI / 2, meta.name, meta.subtitle);
+    }
+
+    // 3) Piers & Water Path Buoys in Home/Coastal sectors
+    if (tx === 0 && meta.hasOcean) {
+      PIERS_LOCAL.forEach(p => {
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(p.maxX - p.minX, 0.45, p.maxZ - p.minZ), pierMat);
+        deck.position.set(ox + (p.minX + p.maxX) / 2, p.y - 0.22, oz + (p.minZ + p.maxZ) / 2);
+        deck.castShadow = true; deck.receiveShadow = true;
+        grp.add(deck);
+      });
+      // Water Path Channel Buoys
+      const bGeo = new THREE.CylinderGeometry(0.32, 0.52, 1.8, 7);
+      for (let i = 0; i < WATER_PATH_PTS.length - 1; i++) {
+        const a = WATER_PATH_PTS[i], b = WATER_PATH_PTS[i + 1];
+        const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const nx = -(b[1] - a[1]) / d, nz = (b[0] - a[0]) / d;
+        for (let s = 0; s <= 2; s++) {
+          const t = s / 2;
+          const px = ox + a[0] + (b[0] - a[0]) * t, pz = oz + a[1] + (b[1] - a[1]) * t;
+          [-8.5, 8.5].forEach((side, idx) => {
+            const post = new THREE.Mesh(bGeo, new THREE.MeshLambertMaterial({ color: idx ? 0xff2a85 : 0x00f5d4 }));
+            post.position.set(px + nx * side, 0.65, pz + nz * side);
+            grp.add(post);
+          });
+        }
+      }
+    }
+
+    // 4) Buildings (Handcrafted in 0,0 + Procedural Italian/Leonida in generated towns!)
+    function addBld(lx, lz, w, d, h, col, win, neon, door = null) {
+      const wx = ox + lx, wz = oz + lz;
+      const mat = new THREE.MeshLambertMaterial({ map: getBuildingTex(col, win) });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(wx, LAND_Y + h / 2, wz);
+      m.castShadow = true; m.receiveShadow = true;
+      grp.add(m);
+      sector.colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: h + 2 });
+
+      // Rooftop AC + Neon trim detail
+      const ac = new THREE.Mesh(new THREE.BoxGeometry(w * 0.25, 1.1, d * 0.25), new THREE.MeshLambertMaterial({ color: 0x64748b }));
+      ac.position.set(wx + w * 0.15, LAND_Y + h + 0.55, wz);
+      grp.add(ac);
+
+      if (neon) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, 0.42, d + 0.35), new THREE.MeshBasicMaterial({ color: neon }));
+        strip.position.set(wx, LAND_Y + h - 0.7, wz);
+        grp.add(strip);
+      }
+
+      if (door) {
+        const dx = ox + door.lx, dz = oz + door.lz;
+        const mark = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.18, 16), new THREE.MeshBasicMaterial({ color: door.color }));
+        mark.position.set(dx, LAND_Y + 0.1, dz);
+        const arch = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.4, 0.5), new THREE.MeshBasicMaterial({ color: door.color }));
+        arch.position.set(dx, LAND_Y + 1.7, dz);
+        if (door.rotY) arch.rotation.y = door.rotY;
+        grp.add(mark, arch);
+        const ent = {
+          id: door.id, name: `${door.name} (${meta.name})`,
+          x: dx, z: dz, exitX: ox + door.ex, exitZ: oz + door.ez, sectorKey: key
+        };
+        buildingEntries.push(ent);
+        sector.buildings.push(ent);
+      }
+    }
+
+    if (meta.biome !== 'island') {
+      const palette = meta.biome === 'alpine'
+        ? ['#f4d35e', '#ee964b', '#e07a5f', '#f2cc8f', '#81b29a']
+        : ['#ffcad4', '#bde0fe', '#fde4cf', '#577590', '#2b1b4d'];
+
+      // Enterable Buildings in EVERY town!
+      addBld(-8, 25, 18, 20, 14, '#2b1b4d', '#ff70a6', 0xff2a85, { id: 'club', name: 'CLUB NEON', lx: 2.2, lz: 25, ex: 5.0, ez: 25, rotY: Math.PI / 2, color: 0xff2a85 });
+      addBld(-46, 18, 16, 16, 10, '#4a3b2c', '#ffd166', 0xffb703, { id: 'shop', name: 'AMMU-SHOP', lx: -55.2, lz: 18, ex: -58.5, ez: 18, rotY: Math.PI / 2, color: 0xffb703 });
+      addBld(-42, -96, 18, 16, 9, '#ffd6ba', '#90e0ef', 0x00f5d4, { id: 'safehouse', name: 'SAFE HOUSE', lx: -42, lz: -105.2, ex: -42, ez: -108.5, rotY: 0, color: 0x00f5d4 });
+      if (!meta.hasSki || meta.biome !== 'alpine') {
+        addBld(-112, 30, 24, 24, 24, '#cbd5e1', '#e0fbfc', 0x4cc9f0, { id: 'bank', name: 'CORAL BANK', lx: -98.8, lz: 30, ex: -95.0, ez: 30, rotY: Math.PI / 2, color: 0x4cc9f0 });
+      }
+
+      // District Towers & Mediterranean Villas
+      const h1 = 16 + Math.floor(rng() * 14), h2 = 18 + Math.floor(rng() * 18);
+      addBld(-8, -8, 18, 18, h1, palette[0], '#fff1e6', 0x00f5d4);
+      addBld(-8, 112, 18, 22, h2, palette[1], '#ffeedd', 0xff2a85);
+      addBld(-8, -96, 18, 16, 18, palette[2], '#ffcfd2', 0xffb703);
+      addBld(-46, 112, 20, 24, 24 + Math.floor(rng() * 12), palette[3], '#f9c74f', 0x00f5d4);
+      addBld(-114, 112, 24, 24, 26 + Math.floor(rng() * 14), '#2b2d42', '#edf2f4', 0xff2a85);
+      addBld(-114, -14, 22, 18, 16, '#6d597a', '#ffb5a7', 0xf72585);
+      if (!meta.hasSki) addBld(-114, -95, 24, 22, 30, '#3d405b', '#81b29a', 0xffb703);
+
+      // Quiz Kiosk in every town!
+      const qx = ox + 32, qz = oz + 38;
+      const kBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.5, 1.4), new THREE.MeshLambertMaterial({ color: 0x1e1b4b }));
+      kBase.position.set(qx, LAND_Y + 1.25, qz);
+      const kScr = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.2), new THREE.MeshBasicMaterial({ color: 0x00f5d4 }));
+      kScr.position.set(qx, LAND_Y + 1.7, qz + 0.72);
+      grp.add(kBase, kScr);
+      const qk = { x: qx, z: qz + 1.5, label: `${meta.name} Quiz Terminal`, type: 'street', sectorKey: key };
+      quizKiosks.push(qk); sector.kiosks.push(qk);
+
+      // Palms along Coast
+      if (meta.hasOcean) {
+        const tMat2 = new THREE.MeshLambertMaterial({ color: 0x7f5539 });
+        const lMat2 = new THREE.MeshLambertMaterial({ color: 0x2a9d5c, side: THREE.DoubleSide });
+        for (let z = -165; z <= 165; z += 24) {
+          if (z > -76 && z < -34) continue;
+          const px = ox + 36, pz = oz + z, py = getTerrainHeight(px, pz);
+          const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.4, 7, 6), tMat2);
+          tr.position.set(px, py + 3.5, pz);
+          const top = new THREE.Group();
+          top.position.set(px, py + 7, pz);
+          for (let f = 0; f < 5; f++) {
+            const fr = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 3.0), lMat2);
+            const a = (f / 5) * Math.PI * 2;
+            fr.position.set(Math.sin(a) * 1.3, 0, Math.cos(a) * 1.3);
+            fr.rotation.y = a; fr.rotation.x = 0.25;
+            top.add(fr);
+          }
+          grp.add(tr, top);
+          sector.palmCanopies.push({ top, phase: rng() * 6 });
+        }
+      }
+    }
+
+    // 5) Ski Mountain & Detailed Props + Golden Skis
+    addSkiMountainProps(grp, sector, ox, oz, meta);
+    addDetailedProps(grp, sector, ox, oz, rng, meta);
+
+    // 6) Challenge Rings (in Town 0,0)
+    if (tx === 0 && tz === 0) {
+      [
+        { id: 'waterpath_tt', name: 'Tidal Water-Path Time Trial', desc: 'Drive a car across ocean sandbar buoys in 42s!', lx: 42, lz: 75, col: 0x00f5d4 },
+        { id: 'boat_slalom', name: 'Sea Swell Boat Slalom', desc: 'Pilot a boat through 7 ocean swell gates!', lx: 94, lz: -14, col: 0xffb703 },
+        { id: 'turf_survival', name: 'Harbor Turf Survival', desc: 'Survive 3 gang waves at the Harbor!', lx: 26, lz: -28, col: 0xff2a85 },
+        { id: 'ski_slalom', name: "Monte d'Oro Golden Ski Run", desc: 'Put on Golden Skis [K] & race down the snowy Ski Mountain!', lx: -115, lz: -158, col: 0xffe066 }
+      ].forEach(c => {
+        const cx = ox + c.lx, cz = oz + c.lz;
+        const cy = Math.max(WATER_Y + 0.3, getTerrainHeight(cx, cz) + 0.3);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.24, 10, 24), new THREE.MeshBasicMaterial({ color: c.col }));
+        ring.rotation.x = Math.PI / 2; ring.position.set(cx, cy + 0.5, cz);
+        grp.add(ring);
+        const obj = { ...c, x: cx, z: cz, ring, sectorKey: key };
+        challengeSpots.push(obj); sector.challenges.push(obj);
+      });
+    }
+
+    // 7) RESTORE SAVED STATE OR SPAWN FRESH SECTOR ENTITIES (Cars, Boats, Pickups, NPCs)
+    const saved = savedSectorStates.get(key);
+    if (saved) {
+      saved.vehicles.forEach(sv => spawnVehicle({ ...sv, sectorKey: key }));
+      saved.pickups.forEach(sp => spawnPickup(sp.type, sp.x, sp.z, sp.amount, key, sp.pid));
+      saved.npcs.forEach(sn => { if (!sn.dead) spawnNPC(sn.role, sn.x, sn.z, sn.hostile, null, sn.missionTag, key, sn.id); });
+    } else {
+      // Fresh spawn!
+      if (tx === 0 && tz === 0) {
+        spawnVehicle({ type: 'car', name: 'Cheetah Sunset GT', color: 0xff2a85, x: 24, z: 50, yaw: 0, maxSpeed: 40, accel: 30, sectorKey: key });
+        spawnVehicle({ type: 'car', name: 'Sandking 4x4 Water-Runner', color: 0xffb703, is4x4: true, x: 24, z: 68, yaw: Math.PI / 2, maxSpeed: 35, accel: 26, sectorKey: key });
+        spawnVehicle({ type: 'car', name: 'Sabre Neon Coupe', color: 0x00f5d4, x: -58, z: 24, yaw: Math.PI, maxSpeed: 38, accel: 28, sectorKey: key });
+        spawnVehicle({ type: 'car', name: 'Alpine SUV 4x4', color: 0xfb8500, is4x4: true, x: -102, z: -120, yaw: -Math.PI / 2, maxSpeed: 36, accel: 27, sectorKey: key });
+        spawnVehicle({ type: 'boat', name: 'Scarab Neon Speedboat', color: 0xffffff, trim: 0xff2a85, x: 78, z: -5, yaw: Math.PI / 2, maxSpeed: 35, accel: 24, sectorKey: key });
+        spawnVehicle({ type: 'boat', name: 'Leonida Wave Skiff', color: 0x00b4d8, trim: 0xffb703, x: 64, z: 22, yaw: Math.PI / 2, maxSpeed: 31, accel: 25, sectorKey: key });
+        spawnVehicle({ type: 'boat', name: 'Canal Patrol Cutter', color: 0x1e293b, trim: 0x00f5d4, x: -24, z: -50, yaw: Math.PI / 2, maxSpeed: 30, accel: 22, sectorKey: key });
+        spawnVehicle({ type: 'car', name: 'Taxi Leonida', color: 0xffbe0b, x: 16, z: -20, yaw: Math.PI, traffic: true, maxSpeed: 18, sectorKey: key });
+        spawnVehicle({ type: 'car', name: 'Ocean Cruiser', color: 0x9b5de5, x: -75, z: 45, yaw: 0, traffic: true, maxSpeed: 17, sectorKey: key });
+
+        spawnPickup('cash', 162, -18, 500, key, 'isl_cash');
+        spawnPickup('armor', 72, -14, 50, key, 'marina_arm');
+        spawnPickup('hp', 38, 15, 45, key, 'beach_hp');
+
+        spawnNPC('corals', -12, 42, false, null, null, key, 'c1');
+        spawnNPC('corals', -16, 46, false, null, null, key, 'c2');
+        spawnNPC('sharks', 38, -26, false, null, null, key, 's1');
+        spawnNPC('sharks', 162, -14, false, null, null, key, 's2');
+        spawnNPC('cartel', -132, 10, false, null, null, key, 'k1');
+        spawnNPC('civ', 34, 24, false, null, null, key, 'v1');
+        spawnNPC('civ', 35, 60, false, null, null, key, 'v2');
+      } else {
+        // Procedurally populate generated Italian / Coastal Town!
+        const carCols = [0xff2a85, 0x00f5d4, 0xffbe0b, 0xfb8500, 0x3a86ff];
+        spawnVehicle({ type: 'car', name: `${meta.name} GT`, color: carCols[Math.floor(rng() * carCols.length)], x: ox + 22, z: oz + 36, yaw: 0, maxSpeed: 38, accel: 28, sectorKey: key });
+        spawnVehicle({ type: 'car', name: 'Italia Taxi', color: 0xffbe0b, x: ox + 16, z: oz - 15, yaw: Math.PI, traffic: true, maxSpeed: 18, sectorKey: key });
+        if (meta.hasOcean) {
+          spawnVehicle({ type: 'boat', name: `${meta.name} Speedboat`, color: 0xffffff, trim: 0x00f5d4, x: ox + 75, z: oz + 10, yaw: Math.PI / 2, maxSpeed: 34, accel: 24, sectorKey: key });
+        }
+        spawnPickup('cash', ox - 38, oz + 20, 400, key, `${key}_p1`);
+        spawnNPC(rng() > 0.5 ? 'corals' : 'cartel', ox - 20, oz + 32, false, null, null, key, `${key}_g1`);
+        spawnNPC('sharks', ox - 60, oz - 10, false, null, null, key, `${key}_g2`);
+        spawnNPC('civ', ox + 26, oz + 45, false, null, null, key, `${key}_c1`);
+      }
+    }
+
+    loadedSectors.set(key, sector);
+  }
+
+  function unloadSector(key) {
+    const sec = loadedSectors.get(key);
+    if (!sec) return;
+
+    // 1. Save exact mutable state so returning restores the town identically!
+    const savedVehs = [];
+    for (let i = vehicles.length - 1; i >= 0; i--) {
+      const v = vehicles[i];
+      if (v.sectorKey === key) {
+        if (player.vehicle === v) {
+          // Player is driving this car/boat into the new town—reassign ownership!
+          v.sectorKey = `${GAME.curTX},${GAME.curTZ}`;
+          continue;
+        }
+        savedVehs.push({
+          type: v.type, name: v.name, color: v.color, trim: v.trim,
+          is4x4: v.is4x4, police: v.isPolice, traffic: v.isTraffic,
+          x: v.x, y: v.y, z: v.z, yaw: v.yaw, hp: v.hp, maxSpeed: v.maxSpeed, accel: v.accel
+        });
+        worldGroup.remove(v.mesh);
+        vehicles.splice(i, 1);
+      }
+    }
+
+    const savedPicks = [];
+    for (let i = pickupItems.length - 1; i >= 0; i--) {
+      const pk = pickupItems[i];
+      if (pk.sectorKey === key) {
+        savedPicks.push({ type: pk.type, x: pk.x, z: pk.z, amount: pk.amount, pid: pk.pid });
+        worldGroup.remove(pk.mesh);
+        pickupItems.splice(i, 1);
+      }
+    }
+
+    const savedNPCs = [];
+    for (let i = npcs.length - 1; i >= 0; i--) {
+      const n = npcs[i];
+      if (n.sectorKey === key && !n.interior) {
+        savedNPCs.push({ role: n.role, x: n.x, z: n.z, hostile: n.hostile, dead: n.dead, missionTag: n.missionTag, id: n.id });
+        worldGroup.remove(n.mesh);
+        npcs.splice(i, 1);
+      }
+    }
+
+    savedSectorStates.set(key, { vehicles: savedVehs, pickups: savedPicks, npcs: savedNPCs });
+
+    // Remove registered doors, kiosks, challenges for that sector
+    for (let i = buildingEntries.length - 1; i >= 0; i--) if (buildingEntries[i].sectorKey === key) buildingEntries.splice(i, 1);
+    for (let i = quizKiosks.length - 1; i >= 0; i--) if (quizKiosks[i].sectorKey === key) quizKiosks.splice(i, 1);
+    for (let i = challengeSpots.length - 1; i >= 0; i--) if (challengeSpots[i].sectorKey === key) challengeSpots.splice(i, 1);
+
+    // Dispose unique terrain & remove group from GPU
+    if (sec.terrainGeo) sec.terrainGeo.dispose();
+    if (sec.terrainMat) sec.terrainMat.dispose();
+    worldGroup.remove(sec.group);
+    loadedSectors.delete(key);
+  }
+
+  function updateTownStreaming() {
+    if (GAME.insideBuilding) return;
+    const { tx, tz, lx, lz } = getSectorCoords(player.x, player.z);
+    GAME.curTX = tx; GAME.curTZ = tz;
+    const curKey = `${tx},${tz}`;
+
+    // Ensure current town is loaded
+    if (!loadedSectors.has(curKey)) buildTownSector(tx, tz);
+
+    // Announce crossing into a new town!
+    if (GAME.lastAnnouncedKey !== curKey) {
+      GAME.lastAnnouncedKey = curKey;
+      const meta = getTownMeta(tx, tz);
+      showToast(`WELCOME TO ${meta.name}! (${meta.subtitle})`);
+      sfx.playCash();
+    }
+
+    // Load adjacent town ONLY when approaching within 95m of border
+    const keepKeys = new Set([curKey]);
+    if (lx > 95)  { const k = `${tx + 1},${tz}`; keepKeys.add(k); if (!loadedSectors.has(k)) buildTownSector(tx + 1, tz); }
+    if (lx < -95) { const k = `${tx - 1},${tz}`; keepKeys.add(k); if (!loadedSectors.has(k)) buildTownSector(tx - 1, tz); }
+    if (lz > 95)  { const k = `${tx},${tz + 1}`; keepKeys.add(k); if (!loadedSectors.has(k)) buildTownSector(tx, tz + 1); }
+    if (lz < -95) { const k = `${tx},${tz - 1}`; keepKeys.add(k); if (!loadedSectors.has(k)) buildTownSector(tx, tz - 1); }
+
+    // AUTO-DELETE any town you left behind so FPS stays locked & zero lag!
+    for (const k of Array.from(loadedSectors.keys())) {
+      if (!keepKeys.has(k)) unloadSector(k);
+    }
+
+    // Keep Ocean Mesh centered along current coastal strip
+    oceanMesh.position.z = tz * SECTOR_SIZE;
+    oceanMesh.visible = (tx >= 0);
+
+    const meta = getTownMeta(tx, tz);
+    document.getElementById('town-stream-info').textContent =
+      `TOWN: ${meta.name} (${tx},${tz}) | ACTIVE TOWNS: ${loadedSectors.size}`;
+  }
+
+  // =========================================================================
+  // 8. ENTERABLE 3D INTERIORS
+  // =========================================================================
+  const interiors = {};
+  const interiorInteractables = [];
+  const interiorColliders = { club: [], shop: [], safehouse: [], bank: [] };
+
+  function buildBaseRoom(id, floorCol, wallCol, neonCol) {
+    const g = new THREE.Group(); g.visible = false; scene.add(g); interiors[id] = g;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshLambertMaterial({ color: floorCol }));
+    floor.rotation.x = -Math.PI / 2; g.add(floor);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshLambertMaterial({ color: 0x0b0817 }));
+    ceil.rotation.x = Math.PI / 2; ceil.position.y = 6.2; g.add(ceil);
+    const wMat = new THREE.MeshLambertMaterial({ color: wallCol });
+    [[0,-12,24,0.6],[0,12,24,0.6],[-12,0,0.6,24],[12,0,0.6,24]].forEach(w => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w[2], 6.2, w[3]), wMat);
+      m.position.set(w[0], 3.1, w[1]); g.add(m);
+    });
+    const neon = new THREE.Mesh(new THREE.BoxGeometry(23.4, 0.25, 23.4), new THREE.MeshBasicMaterial({ color: neonCol, wireframe: true }));
+    neon.position.y = 5.9; g.add(neon);
+    const pLight = new THREE.PointLight(neonCol, 1.6, 26); pLight.position.set(0, 5.2, 0); g.add(pLight);
+    const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.8, 0.4), new THREE.MeshBasicMaterial({ color: 0x00f5d4 }));
+    exitDoor.position.set(0, 1.9, 11.7); g.add(exitDoor);
+    interiorInteractables.push({ interiorId: id, x: 0, z: 10.2, label: '[E] Exit to Street', action: () => exitBuilding() });
+    return g;
+  }
+
+  (function() {
+    const g = buildBaseRoom('club', 0x160c2e, 0x2a144a, 0xff2a85);
+    const df = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshBasicMaterial({ color: 0x7209b7 }));
+    df.rotation.x = -Math.PI / 2; df.position.set(0, 0.02, -2); g.add(df); interiors.clubDanceFloor = df;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(8, 1.3, 1.8), new THREE.MeshLambertMaterial({ color: 0x3a0ca3 }));
+    bar.position.set(-5, 0.65, -8.5); g.add(bar);
+    interiorColliders.club.push({ minX: -9, maxX: -1, minZ: -9.5, maxZ: -7.5 });
+    const qCab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.4, 1.2), new THREE.MeshBasicMaterial({ color: 0x00f5d4 }));
+    qCab.position.set(7.5, 1.2, -6); g.add(qCab);
+    interiorInteractables.push({ interiorId: 'club', x: 7.5, z: -4.2, label: '[E] Club Neon VIP Quiz', action: () => startQuiz('bouncer', 'CLUB NEON VIP QUIZ', 3) });
+    interiorInteractables.push({ interiorId: 'club', x: -5, z: -6.2, label: '[E] Drink (+50 HP for $80)', action: () => {
+      if (GAME.cash >= 80) { GAME.cash -= 80; player.hp = Math.min(100, player.hp + 50); sfx.playCash(); showToast('+50 HP!'); } else showToast('Need $80!');
+    }});
+  })();
+
+  (function() {
+    const g = buildBaseRoom('shop', 0x2b231d, 0x3d3126, 0xffb703);
+    const cnt = new THREE.Mesh(new THREE.BoxGeometry(10, 1.3, 1.8), new THREE.MeshLambertMaterial({ color: 0x5c4738 }));
+    cnt.position.set(0, 0.65, -6.5); g.add(cnt);
+    interiorColliders.shop.push({ minX: -5, maxX: 5, minZ: -7.5, maxZ: -5.5 });
+    interiorInteractables.push({ interiorId: 'shop', x: 0, z: -4.2, label: '[E] Open Weapons & Armor Shop', action: () => openShopModal() });
+    interiorInteractables.push({ interiorId: 'shop', x: 8, z: 0, label: '[E] Tactical Quiz (Free Armor!)', action: () => startQuiz('street', 'TACTICAL TRAINING QUIZ', 3, 'armor') });
+  })();
+
+  (function() {
+    const g = buildBaseRoom('safehouse', 0x2b1d2e, 0x452c4a, 0x00f5d4);
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 5.2), new THREE.MeshLambertMaterial({ color: 0xff70a6 }));
+    bed.position.set(-7, 0.45, -7); g.add(bed);
+    interiorColliders.safehouse.push({ minX: -9.2, maxX: -4.8, minZ: -9.6, maxZ: -4.4 });
+    interiorInteractables.push({ interiorId: 'safehouse', x: -4.2, z: -6.5, label: '[E] Rest (100% HP + Clear Heat)', action: () => { player.hp = 100; GAME.wanted = 0; sfx.playQuizGood(); showToast('Health 100% & Wanted Cleared!'); }});
+    interiorInteractables.push({ interiorId: 'safehouse', x: 6, z: -4.8, label: '[E] Stash Laptop Quiz', action: () => startQuiz('street', 'SAFE HOUSE STASH QUIZ', 3) });
+  })();
+
+  (function() {
+    const g = buildBaseRoom('bank', 0x1e293b, 0x475569, 0x4cc9f0);
+    const tel = new THREE.Mesh(new THREE.BoxGeometry(14, 1.4, 1.5), new THREE.MeshLambertMaterial({ color: 0x94a3b8 }));
+    tel.position.set(0, 0.7, -3); g.add(tel);
+    interiorColliders.bank.push({ minX: -7, maxX: 7, minZ: -3.8, maxZ: -2.2 });
+    const vDoor = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.8, 22), new THREE.MeshLambertMaterial({ color: 0xffb703 }));
+    vDoor.rotation.x = Math.PI / 2; vDoor.position.set(0, 2.5, -11.4); g.add(vDoor);
+    interiorInteractables.push({ interiorId: 'bank', x: 0, z: -9.0, label: '[E] Hack Vault Quiz (Bank Heist)', action: () => startQuiz('vault', 'CORAL BANK VAULT HACK', 3, 'bankheist') });
+  })();
+
+  // =========================================================================
+  // 9. PLAYER (WITH GOLDEN SKIS!), VEHICLES & NPCS
+  // =========================================================================
+  function buildHumanoidMesh(shirtColor, pantsColor, hasGlasses = false, isPlayer = false) {
+    const g = new THREE.Group();
+    const legGeo = new THREE.BoxGeometry(0.28, 0.85, 0.28);
+    const legMat = new THREE.MeshLambertMaterial({ color: pantsColor });
+    const legL = new THREE.Mesh(legGeo, legMat); legL.position.set(-0.17, 0.42, 0);
+    const legR = new THREE.Mesh(legGeo, legMat); legR.position.set(0.17, 0.42, 0);
+    g.add(legL, legR);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.82, 0.36), new THREE.MeshLambertMaterial({ color: shirtColor }));
+    torso.position.y = 1.25; torso.castShadow = true; g.add(torso);
+
+    const armGeo = new THREE.BoxGeometry(0.22, 0.72, 0.22);
+    const armMat = new THREE.MeshLambertMaterial({ color: 0xe0ac69 });
+    const armL = new THREE.Mesh(armGeo, armMat); armL.position.set(-0.46, 1.25, 0);
+    const armR = new THREE.Mesh(armGeo, armMat); armR.position.set(0.46, 1.25, 0);
+    g.add(armL, armR);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), new THREE.MeshLambertMaterial({ color: 0xe0ac69 }));
+    head.position.y = 1.9; head.castShadow = true; g.add(head);
+
+    if (hasGlasses) {
+      const shades = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.1, 0.12), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+      shades.position.set(0, 1.94, 0.2); g.add(shades);
+    }
+
+    let skiGroup = null;
+    if (isPlayer) {
+      // Golden Skis strapped to player's feet + Golden Ski Poles in hands!
+      skiGroup = new THREE.Group();
+      const goldMat = new THREE.MeshPhongMaterial({ color: 0xffd166, emissive: 0x553800, specular: 0xffffff, shininess: 120 });
+      [-0.19, 0.19].forEach(sx => {
+        const ski = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 2.3), goldMat);
+        ski.position.set(sx, 0.04, 0.18);
+        const tip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.32), goldMat);
+        tip.position.set(sx, 0.11, 1.38); tip.rotation.x = -0.45;
+        skiGroup.add(ski, tip);
+      });
+      [-0.52, 0.52].forEach(px => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.35, 5), goldMat);
+        pole.position.set(px, 0.72, 0.2); pole.rotation.x = 0.25;
+        skiGroup.add(pole);
+      });
+      skiGroup.visible = false;
+      g.add(skiGroup);
+
+      // Held Weapon Mesh
+      const gun = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.42), new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+      gun.position.set(0.46, 1.15, 0.34);
+      g.add(gun);
+      g.userData.gun = gun;
+    }
+
+    g.userData = { ...g.userData, legL, legR, armL, armR, torso, head, skiGroup };
+    return g;
+  }
+
+  function animateHumanoid(mesh, speed, time, isSwimming = false, hasSkis = false) {
+    const u = mesh.userData;
+    if (!u || !u.legL) return;
+    if (u.skiGroup) u.skiGroup.visible = hasSkis && !isSwimming;
+    if (isSwimming) {
+      u.armL.rotation.x = Math.sin(time * 7) * 1.4; u.armR.rotation.x = -Math.sin(time * 7) * 1.4;
+      u.legL.rotation.x = Math.cos(time * 9) * 0.6; u.legR.rotation.x = -Math.cos(time * 9) * 0.6;
+      mesh.rotation.x = 0.55; return;
+    }
+    mesh.rotation.x = hasSkis ? 0.12 : 0;
+    const swing = hasSkis ? Math.sin(time * 7) * 0.12 : (speed > 0.3 ? Math.sin(time * 11) * Math.min(0.8, speed * 0.12) : 0);
+    u.legL.rotation.x = swing; u.legR.rotation.x = -swing;
+    u.armL.rotation.x = -swing * 0.85; u.armR.rotation.x = swing * 0.85;
+  }
+
+  const playerMesh = buildHumanoidMesh(0x00f5d4, 0x1e293b, true, true);
+  playerMesh.position.set(32, LAND_Y, 48);
+  scene.add(playerMesh);
+
+  const player = {
+    x: 32, y: LAND_Y, z: 48, vx: 0, vy: 0, vz: 0, yaw: -Math.PI * 0.45,
+    hp: 100, armor: 50, weapon: 1, ammo: [Infinity, 60, 120],
+    fireCD: 0, vehicle: null, isSwimming: false,
+    hasSkis: true, skisEquipped: false
+  };
+
+  window.toggleSkis = function() {
+    if (player.vehicle) { showToast('Exit vehicle [F] before putting on Golden Skis!'); return; }
+    player.skisEquipped = !player.skisEquipped;
+    document.getElementById('ski-line').textContent = player.skisEquipped
+      ? '⛷ Golden Skis: ON FEET ([K] Remove)'
+      : '⛷ Golden Skis: READY ([K] Equip)';
+    sfx.playTone(player.skisEquipped ? 720 : 420, 0.12);
+    showToast(player.skisEquipped ? 'Golden Skis equipped on your feet! Carve slopes with A/D!' : 'Golden Skis stowed.');
+  };
+
+  function buildCarMesh(colorHex, is4x4 = false, isPolice = false) {
+    const g = new THREE.Group();
+    const h = is4x4 ? 0.85 : 0.62;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.28, h, 4.75), new THREE.MeshLambertMaterial({ color: colorHex }));
+    body.position.y = is4x4 ? 0.92 : 0.72; body.castShadow = true; body.receiveShadow = true; g.add(body);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 2.25), new THREE.MeshLambertMaterial({ color: isPolice ? 0xffffff : 0x111827 }));
+    cabin.position.set(0, is4x4 ? 1.64 : 1.34, -0.2); cabin.castShadow = true; g.add(cabin);
+
+    // Sports spoiler or 4x4 roof rack detail
+    if (!is4x4 && !isPolice) {
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.1, 0.45), new THREE.MeshLambertMaterial({ color: 0x111827 }));
+      sp.position.set(0, 1.25, -2.25); g.add(sp);
+    } else if (is4x4) {
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.14, 1.8), new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+      rack.position.set(0, 2.06, -0.2); g.add(rack);
+    }
+    if (isPolice) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.2, 0.35), new THREE.MeshBasicMaterial({ color: 0xff0044 }));
+      bar.position.set(0, 1.8, -0.2); g.add(bar); g.userData.sirenBar = bar;
+    }
+
+    const brakeMats = [];
+    [-0.75, 0.75].forEach(lx => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.2, 0.1), new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
+      hl.position.set(lx, is4x4 ? 0.95 : 0.75, 2.38);
+      const bMat = new THREE.MeshBasicMaterial({ color: 0xaa0022 });
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.2, 0.1), bMat);
+      tl.position.set(lx, is4x4 ? 0.95 : 0.75, -2.38);
+      brakeMats.push(bMat);
+      g.add(hl, tl);
+    });
+    g.userData.brakeMats = brakeMats;
+
+    const wGeo = new THREE.CylinderGeometry(is4x4 ? 0.52 : 0.4, is4x4 ? 0.52 : 0.4, 0.36, 12);
+    wGeo.rotateZ(Math.PI / 2);
+    const wMat = new THREE.MeshLambertMaterial({ color: 0x111111 });
+    const wheels = [];
+    [[-1.14, 1.48],[1.14, 1.48],[-1.14, -1.48],[1.14, -1.48]].forEach(wp => {
+      const w = new THREE.Mesh(wGeo, wMat); w.position.set(wp[0], is4x4 ? 0.52 : 0.4, wp[1]); g.add(w); wheels.push(w);
+    });
+    g.userData.wheels = wheels;
+    return g;
+  }
+
+  function buildBoatMesh(hullColor, trimColor, isSmuggler = false) {
+    const g = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.95, 6.4), new THREE.MeshLambertMaterial({ color: hullColor }));
+    hull.position.y = 0.25; hull.castShadow = true; g.add(hull);
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(1.85, 2.2, 4), new THREE.MeshLambertMaterial({ color: hullColor }));
+    bow.rotation.x = Math.PI / 2; bow.rotation.z = Math.PI / 4; bow.scale.set(1, 1, 0.48); bow.position.set(0, 0.28, 4.1); g.add(bow);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.22, 6.2), new THREE.MeshBasicMaterial({ color: trimColor }));
+    stripe.position.y = 0.62; g.add(stripe);
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.55, 0.9), new THREE.MeshLambertMaterial({ color: 0x0f172a }));
+    ws.position.set(0, 0.95, 0.8); ws.rotation.x = -0.35; g.add(ws);
+    const mot = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 0.7), new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+    mot.position.set(0, 0.6, -3.45); g.add(mot);
+    if (isSmuggler) g.userData.isSmuggler = true;
+    return g;
+  }
+
+  function spawnVehicle(opts) {
+    const isBoat = opts.type === 'boat';
+    const mesh = isBoat ? buildBoatMesh(opts.color, opts.trim || 0x00f5d4, opts.smuggler) : buildCarMesh(opts.color, opts.is4x4, opts.police);
+    const sy = opts.y !== undefined ? opts.y : (isBoat ? getWaveHeight(opts.x, opts.z, 0) : getSurfaceHeight(opts.x, opts.z, 2));
+    mesh.position.set(opts.x, sy, opts.z); mesh.rotation.y = opts.yaw || 0;
+    worldGroup.add(mesh);
+    const v = {
+      id: vehicles.length, name: opts.name, type: opts.type, color: opts.color, trim: opts.trim,
+      is4x4: !!opts.is4x4, isPolice: !!opts.police, isTraffic: !!opts.traffic, isSmuggler: !!opts.smuggler,
+      sectorKey: opts.sectorKey || `${GAME.curTX},${GAME.curTZ}`,
+      x: opts.x, y: sy, z: opts.z, yaw: opts.yaw || 0, vx: 0, vz: 0, speed: 0,
+      hp: opts.hp || 100, maxSpeed: opts.maxSpeed || (isBoat ? 32 : 36), accel: opts.accel || (isBoat ? 22 : 26),
+      mesh, inWaterPath: false, flooded: false, inPuddle: false, pitch: 0, roll: 0
+    };
+    vehicles.push(v); return v;
+  }
+
+  const GANG_COLORS = {
+    corals: { shirt: 0xff2a85, pants: 0x1e1b4b },
+    sharks: { shirt: 0x00f5d4, pants: 0x0f172a },
+    cartel: { shirt: 0xffb703, pants: 0x111111 },
+    police: { shirt: 0x1d4ed8, pants: 0x0f172a },
+    civ:    { shirt: 0xf8fafc, pants: 0x475569 }
+  };
+
+  function spawnNPC(role, x, z, hostile = false, interior = null, missionTag = null, sectorKey = '0,0', id = null) {
+    const cfg = GANG_COLORS[role] || GANG_COLORS.civ;
+    const mesh = buildHumanoidMesh(cfg.shirt, cfg.pants, role !== 'civ', false);
+    const y = interior ? 0 : getSurfaceHeight(x, z, 2);
+    mesh.position.set(x, y, z);
+    if (interior) interiors[interior].add(mesh); else worldGroup.add(mesh);
+    const n = {
+      id: id || `${role}_${Math.random()}`, role, x, y, z, yaw: Math.random() * Math.PI * 2,
+      homeX: x, homeZ: z, hp: role === 'cartel' ? 95 : 68, hostile, interior, missionTag, sectorKey,
+      fireCD: 0.6 + Math.random(), dead: false, deadTimer: 0, mesh
+    };
+    npcs.push(n); return n;
+  }
+
+  // =========================================================================
+  // 10. PARTICLES, BULLETS & PICKUPS
+  // =========================================================================
+  const particles = [];
+  const pGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+  function spawnParticle(x, y, z, vx, vy, vz, color, life = 0.6, scale = 1, parent = worldGroup) {
+    if (particles.length > 260) return;
+    const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 }));
+    m.position.set(x, y, z); m.scale.setScalar(scale); parent.add(m);
+    particles.push({ mesh: m, parent, vx, vy, vz, life, maxLife: life });
+  }
+  function spawnWaterSplash(x, y, z, count = 4, power = 4, color1 = 0xdbf4ff, color2 = 0x00f5d4) {
+    for (let i = 0; i < count; i++) {
+      spawnParticle(x + (Math.random()-0.5)*1.2, y + 0.25, z + (Math.random()-0.5)*1.2,
+        (Math.random()-0.5)*power, 1.4 + Math.random()*power*0.8, (Math.random()-0.5)*power,
+        Math.random() > 0.35 ? color1 : color2, 0.45 + Math.random()*0.25, 0.85 + Math.random()*0.8);
+    }
+  }
+
+  const bullets = [];
+  const bGeo = new THREE.SphereGeometry(0.16, 6, 6);
+  function spawnBullet(x, y, z, dx, dy, dz, fromPlayer, dmg, interior = null) {
+    const parent = interior ? interiors[interior] : worldGroup;
+    const m = new THREE.Mesh(bGeo, new THREE.MeshBasicMaterial({ color: fromPlayer ? 0xffbe0b : 0xff006e }));
+    m.position.set(x, y, z); parent.add(m);
+    bullets.push({ mesh: m, parent, x, y, z, vx: dx * 75, vy: dy * 75, vz: dz * 75, fromPlayer, dmg, interior, life: 1.4 });
+  }
+
+  function spawnPickup(type, x, z, amount = 250, sectorKey = '0,0', pid = null) {
+    const y = Math.max(WATER_Y + 0.6, getTerrainHeight(x, z) + 0.7);
+    const col = type === 'cash' ? 0x80ed99 : (type === 'hp' ? 0xff2a85 : 0x00f5d4);
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), new THREE.MeshBasicMaterial({ color: col }));
+    m.position.set(x, y, z); worldGroup.add(m);
+    pickupItems.push({ type, x, z, y, amount, mesh: m, sectorKey, pid: pid || `${x}_${z}` });
+  }
+
+  const beaconGroup = new THREE.Group();
+  const beaconBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 65, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x80ed99, transparent: true, opacity: 0.34, side: THREE.DoubleSide }));
+  beaconBeam.position.y = 32;
+  const beaconRing = new THREE.Mesh(new THREE.RingGeometry(1.8, 2.5, 24), new THREE.MeshBasicMaterial({ color: 0xffb703, side: THREE.DoubleSide }));
+  beaconRing.rotation.x = -Math.PI / 2; beaconRing.position.y = 0.25;
+  beaconGroup.add(beaconBeam, beaconRing); beaconGroup.visible = false; worldGroup.add(beaconGroup);
+
+  function setWaypoint(x, z, color = 0x80ed99) {
+    beaconGroup.visible = true;
+    beaconGroup.position.set(x, Math.max(WATER_Y, getTerrainHeight(x, z)), z);
+    beaconBeam.material.color.setHex(color);
+    GAME.waypoint = { x, z };
+  }
+  function clearWaypoint() { beaconGroup.visible = false; GAME.waypoint = null; }
+
+  // =========================================================================
+  // 11. WEATHER SYSTEM (CLEAR -> RAIN -> AFTER-RAIN WET ROADS & PUDDLES -> SNOW)
+  // =========================================================================
+  const WEATHER_LABELS = {
+    clear: '☀ WEATHER: NORMAL CLEAR',
+    rain: '🌧 WEATHER: RAINSTORM (PUDDLES GROWING)',
+    after_rain: '🌦 WEATHER: AFTER RAIN (WET ROADS & PUDDLES)',
+    snow: '❄ WEATHER: SNOWFALL (ALPINE FROST)'
+  };
+  const WEATHER_ORDER = ['clear', 'rain', 'after_rain', 'snow'];
+
+  window.cycleWeather = function() {
+    const nextIdx = (WEATHER_ORDER.indexOf(GAME.weatherMode) + 1) % WEATHER_ORDER.length;
+    setWeather(WEATHER_ORDER[nextIdx]);
+  };
+
+  function setWeather(mode) {
+    GAME.weatherMode = mode;
+    GAME.weatherTimer = 0;
+    if (mode === 'after_rain') {
+      GAME.wetness = Math.max(GAME.wetness, 0.95);
+      GAME.puddleLevel = Math.max(GAME.puddleLevel, 0.95);
+    } else if (mode === 'rain') {
+      GAME.wetness = Math.max(GAME.wetness, 0.65);
+    } else if (mode === 'snow') {
+      GAME.snowLevel = Math.max(GAME.snowLevel, 0.85);
+    }
+    document.getElementById('weather-display').textContent = WEATHER_LABELS[mode];
+    showToast(WEATHER_LABELS[mode]);
+  }
+
+  function updateWeather(dt) {
+    GAME.weatherTimer += dt;
+    const m = GAME.weatherMode;
+
+    // Auto transition Rain -> After-Rain Wet Puddles after 40s!
+    if (m === 'rain' && GAME.weatherTimer > 40) {
+      setWeather('after_rain');
+    }
+
+    if (m === 'rain') {
+      GAME.wetness = Math.min(1, GAME.wetness + dt * 0.35);
+      GAME.puddleLevel = Math.min(1, GAME.puddleLevel + dt * 0.25);
+      GAME.snowLevel = Math.max(0, GAME.snowLevel - dt * 0.2);
+    } else if (m === 'after_rain') {
+      GAME.wetness = Math.max(0, GAME.wetness - dt * 0.012);
+      GAME.puddleLevel = Math.max(0, GAME.puddleLevel - dt * 0.014);
+      GAME.snowLevel = Math.max(0, GAME.snowLevel - dt * 0.2);
+    } else if (m === 'snow') {
+      GAME.snowLevel = Math.min(1, GAME.snowLevel + dt * 0.25);
+      GAME.wetness = Math.max(0, GAME.wetness - dt * 0.06);
+      GAME.puddleLevel = Math.max(0, GAME.puddleLevel - dt * 0.08);
+    } else {
+      GAME.wetness = Math.max(0, GAME.wetness - dt * 0.05);
+      GAME.puddleLevel = Math.max(0, GAME.puddleLevel - dt * 0.04);
+      GAME.snowLevel = Math.max(0, GAME.snowLevel - dt * 0.08);
+    }
+
+    // Update Wet Road Sheen (Glossy asphalt specular & darker wet tone!)
+    const w = GAME.wetness;
+    const dryCol = new THREE.Color(0xffffff), wetCol = new THREE.Color(0x747e91);
+    const snowTint = new THREE.Color(0xdbeafe);
+    const finalCol = dryCol.clone().lerp(wetCol, w).lerp(snowTint, GAME.snowLevel * 0.45);
+    [roadMatLong, roadMatShort].forEach(mat => {
+      mat.color.copy(finalCol);
+      mat.shininess = 8 + w * 105;
+      mat.specular.setHex(w > 0.15 ? 0xffcfa0 : 0x111111);
+    });
+    bridgeRoadMat.shininess = 8 + w * 100;
+    bridgeRoadMat.specular.setHex(w > 0.15 ? 0xffcfa0 : 0x111111);
+
+    // Update 3D Puddles visibility & scale across loaded towns
+    const pLvl = GAME.puddleLevel;
+    for (const sec of loadedSectors.values()) {
+      for (const pd of sec.puddles) {
+        if (pLvl > 0.03) {
+          pd.mesh.visible = true;
+          pd.mesh.scale.setScalar(0.35 + pLvl * 0.65);
+          pd.mesh.material.opacity = clamp(pLvl * 0.85, 0.1, 0.78);
+        } else {
+          pd.mesh.visible = false;
+        }
+      }
+      // Animate Ski Lift Gondolas & Traffic Lights
+      if (sec.skiLift) {
+        const sl = sec.skiLift;
+        const t = (Math.sin(GAME.time * 0.38) + 1) * 0.5;
+        sl.chair.position.set(
+          sl.x1 + (sl.x2 - sl.x1) * t,
+          sl.y1 + (sl.y2 - sl.y1) * t,
+          sl.z1 + (sl.z2 - sl.z1) * t
+        );
+      }
+      const tlPhase = Math.floor(GAME.time * 0.35) % 3;
+      const tlCol = tlPhase === 0 ? 0x00f5d4 : (tlPhase === 1 ? 0xffb703 : 0xff0044);
+      sec.trafficLights.forEach(l => l.material.color.setHex(tlCol));
+      sec.palmCanopies.forEach(p => { p.top.rotation.z = Math.sin(GAME.time * 1.4 + p.phase) * 0.08; });
+    }
+
+    // Update Rain & Snow Particle Clouds around Camera
+    skyUniforms.uStorm.value = m === 'rain' ? 0.85 : (m === 'snow' ? 0.45 : (m === 'after_rain' ? 0.2 : 0));
+    rainSystem.visible = (m === 'rain') && !GAME.insideBuilding;
+    snowSystem.visible = (m === 'snow') && !GAME.insideBuilding;
+
+    if (rainSystem.visible) {
+      rainSystem.position.set(camera.position.x, Math.max(0, camera.position.y - 14), camera.position.z);
+      const pos = rainSystem.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let y = pos.getY(i) - 42 * dt;
+        if (y < 0) y = 44;
+        pos.setY(i, y);
+      }
+      pos.needsUpdate = true;
+    }
+    if (snowSystem.visible) {
+      snowSystem.position.set(camera.position.x, Math.max(0, camera.position.y - 14), camera.position.z);
+      const pos = snowSystem.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let y = pos.getY(i) - 6.8 * dt;
+        let x = pos.getX(i) + Math.sin(GAME.time * 1.5 + i) * 1.8 * dt;
+        if (y < 0) y = 44;
+        if (x > 45) x = -45; if (x < -45) x = 45;
+        pos.setXY(i, x, y);
+      }
+      pos.needsUpdate = true;
+    }
+  }
+
+  // =========================================================================
+  // 12. STORY MISSIONS & CHALLENGES
+  // =========================================================================
+  const MISSIONS = [
+    { id: 'm1', title: '1. Sunrise Sandbar Run', reward: 1500, desc: 'Cross the Tidal Water Path buoys to Smuggler\'s Key!' },
+    { id: 'm2', title: '2. Harbor Wave Intercept', reward: 2200, desc: 'Board a Marina Speedboat & defeat the Rogue Smuggler Skiff offshore!' },
+    { id: 'm3', title: '3. Club Neon Takedown', reward: 2600, desc: 'Enter Club Neon [E] and defeat the Coral Snake enforcers inside!' },
+    { id: 'm4', title: '4. Coral City Bank Vault Heist', reward: 5000, desc: 'Enter Coral Bank [E], crack the Vault Quiz & escape to Ocean or Safe House!' }
+  ];
+
+  function startMission(id) {
+    if (GAME.activeChallenge) cancelChallenge();
+    closeModal('mission-modal');
+    GAME.activeMission = id; GAME.missionData = { step: 0 };
+    if (id === 'm1') {
+      setWaypoint(48, 75, 0x00f5d4);
+      setMissionUI('MISSION 1: SUNRISE SANDBAR RUN', 'Drive a car across the Tidal Water Path buoys to Smuggler\'s Key!');
+    } else if (id === 'm2') {
+      const targetBoat = spawnVehicle({ type: 'boat', name: 'Rogue Smuggler Skiff', color: 0xff006e, trim: 0xffe600, x: 132, z: 65, yaw: 0.4, smuggler: true, maxSpeed: 21, sectorKey: '0,0' });
+      GAME.missionData = { boat: targetBoat };
+      setWaypoint(78, -5, 0xffb703);
+      setMissionUI('MISSION 2: HARBOR WAVE INTERCEPT', 'Board a Boat at the Marina Pier & ram/shoot the Rogue Smuggler Skiff!');
+    } else if (id === 'm3') {
+      spawnNPC('corals', -4, -3, true, 'club', 'm3');
+      spawnNPC('corals', 5, -5, true, 'club', 'm3');
+      const boss = spawnNPC('cartel', 0, -8, true, 'club', 'm3'); boss.hp = 160;
+      setWaypoint(2.2, 25, 0xff2a85);
+      setMissionUI('MISSION 3: CLUB NEON TAKEDOWN', 'Enter Club Neon [E] & eliminate all 3 enforcers inside!');
+    } else if (id === 'm4') {
+      GAME.missionData = { hacked: false };
+      setWaypoint(-98.8, 30, 0x4cc9f0);
+      setMissionUI('MISSION 4: CORAL BANK HEIST', 'Enter Coral Bank [E] & crack the Vault Security Quiz!');
+    }
+    showToast('Mission Started!');
+  }
+
+  function completeMission(id, reward) {
+    if (GAME.activeMission !== id) return;
+    GAME.activeMission = null; GAME.completedMissions[id] = true; GAME.cash += reward;
+    clearWaypoint(); sfx.playQuizGood();
+    setMissionUI('MISSION PASSED!', `+$${reward.toLocaleString()} earned! Hit [M] for your next Mission.`);
+    showToast(`MISSION PASSED! +$${reward.toLocaleString()}`);
+  }
+
+  function startChallenge(spot) {
+    if (GAME.activeMission) GAME.activeMission = null;
+    if (GAME.activeChallenge) cancelChallenge();
+    if (spot.id === 'waterpath_tt') {
+      if (!player.vehicle || player.vehicle.type !== 'car') { showToast('Bring a CAR here for the Water-Path Time Trial!'); return; }
+      const cps = [[68, 70], [98, 53], [128, 25], [160, -18]];
+      GAME.activeChallenge = { id: spot.id, name: spot.name, timeLeft: 42, cps, cpIdx: 0 };
+      setWaypoint(cps[0][0], cps[0][1], 0x00f5d4);
+      showToast('GO! Hit 4 Tidal Water-Path Checkpoints in 42s!');
+    } else if (spot.id === 'boat_slalom') {
+      if (!player.vehicle || player.vehicle.type !== 'boat') { showToast('Pilot a BOAT here for the Sea Swell Slalom!'); return; }
+      const cps = [[112, -28], [128, 0], [116, 30], [138, 56], [156, 20]];
+      GAME.activeChallenge = { id: spot.id, name: spot.name, timeLeft: 52, cps, cpIdx: 0 };
+      setWaypoint(cps[0][0], cps[0][1], 0xffb703);
+      showToast('SEA SLALOM STARTED! Hit 5 Offshore Buoys!');
+    } else if (spot.id === 'turf_survival') {
+      GAME.activeChallenge = { id: spot.id, name: spot.name, timeLeft: 75, wave: 1 };
+      spawnTurfWave(1);
+      showToast('HARBOR TURF SURVIVAL! Defeat 3 gang waves!');
+    } else if (spot.id === 'ski_slalom') {
+      if (!player.skisEquipped) window.toggleSkis();
+      const cps = [[-119, -150], [-111, -142], [-119, -135], [-115, -126]];
+      GAME.activeChallenge = { id: spot.id, name: spot.name, timeLeft: 32, cps, cpIdx: 0 };
+      setWaypoint(cps[0][0], cps[0][1], 0xffe066);
+      showToast("GOLDEN SKI SLALOM! Carve down Monte d'Oro through 4 Gates!");
+    }
+  }
+
+  function spawnTurfWave(wave) {
+    const cnt = 2 + wave;
+    for (let i = 0; i < cnt; i++) {
+      const a = (i / cnt) * Math.PI * 2;
+      spawnNPC(wave === 3 ? 'cartel' : 'sharks', 26 + Math.cos(a) * 14, -28 + Math.sin(a) * 14, true, null, 'turf');
+    }
+  }
+  function cancelChallenge() { GAME.activeChallenge = null; clearWaypoint(); document.getElementById('challenge-timer').style.display = 'none'; }
+
+  function updateMissionAndChallenge(dt) {
+    if (GAME.activeMission === 'm1') {
+      if (GAME.missionData.step === 0 && player.x > 46 && player.z > 55 && player.vehicle) {
+        GAME.missionData.step = 1; setWaypoint(162, -18, 0x00f5d4);
+      } else if (GAME.missionData.step === 1 && Math.hypot(player.x - 162, player.z + 18) < 10) {
+        completeMission('m1', 1500);
+      }
+    } else if (GAME.activeMission === 'm2') {
+      const b = GAME.missionData.boat;
+      if (b) {
+        const t = GAME.time * 0.25;
+        const tx = 142 + Math.cos(t) * 28, tz = 48 + Math.sin(t) * 34;
+        b.yaw = Math.atan2(tx - b.x, tz - b.z);
+        b.x += Math.sin(b.yaw) * 14 * dt; b.z += Math.cos(b.yaw) * 14 * dt;
+        b.y = getWaveHeight(b.x, b.z, GAME.time) + 0.15;
+        b.mesh.position.set(b.x, b.y, b.z); b.mesh.rotation.y = b.yaw;
+        setWaypoint(b.x, b.z, 0xff2a85);
+        if (player.vehicle && player.vehicle.type === 'boat' && Math.hypot(player.x - b.x, player.z - b.z) < 6.5 && player.vehicle.speed > 9) b.hp -= 45 * dt;
+        if (b.hp <= 0) {
+          spawnWaterSplash(b.x, b.y, b.z, 16, 8); sfx.playExplosion(); worldGroup.remove(b.mesh);
+          const idx = vehicles.indexOf(b); if (idx >= 0) vehicles.splice(idx, 1);
+          completeMission('m2', 2200);
+        }
+      }
+    } else if (GAME.activeMission === 'm3') {
+      const alive = npcs.filter(n => n.missionTag === 'm3' && !n.dead).length;
+      if (GAME.insideBuilding === 'club') { clearWaypoint(); setMissionUI('MISSION 3: CLEAR CLUB NEON', `Remaining enforcers: ${alive}`); }
+      if (alive === 0) completeMission('m3', 2600);
+    } else if (GAME.activeMission === 'm4' && GAME.missionData.hacked && !GAME.insideBuilding) {
+      setWaypoint(162, -18, 0x80ed99);
+      if (player.x > 160 || GAME.wanted === 0) completeMission('m4', 5000);
+    }
+
+    const ch = GAME.activeChallenge;
+    if (ch) {
+      const tel = document.getElementById('challenge-timer'); tel.style.display = 'block';
+      ch.timeLeft -= dt; tel.textContent = `⏱ ${Math.max(0, ch.timeLeft).toFixed(1)}s | ${ch.name}`;
+      if (ch.cps) {
+        const tgt = ch.cps[ch.cpIdx];
+        if (Math.hypot(player.x - tgt[0], player.z - tgt[1]) < 8.5) {
+          sfx.playCash(); ch.cpIdx++;
+          if (ch.cpIdx >= ch.cps.length) {
+            GAME.cash += 1400; sfx.playQuizGood(); showToast(`CHALLENGE WON! +$1,400`); cancelChallenge(); return;
+          } else {
+            setWaypoint(ch.cps[ch.cpIdx][0], ch.cps[ch.cpIdx][1], 0xffb703);
+            showToast(`Gate ${ch.cpIdx}/${ch.cps.length}!`);
+          }
+        }
+      } else if (ch.id === 'turf_survival') {
+        if (npcs.filter(n => n.missionTag === 'turf' && !n.dead).length === 0) {
+          if (ch.wave < 3) { ch.wave++; spawnTurfWave(ch.wave); showToast(`Wave ${ch.wave}/3!`); }
+          else { GAME.cash += 1600; sfx.playQuizGood(); showToast('TURF SURVIVAL WON! +$1,600'); cancelChallenge(); return; }
+        }
+      }
+      if (ch.timeLeft <= 0) { sfx.playQuizBad(); showToast('Challenge Time Out!'); cancelChallenge(); }
+    } else {
+      document.getElementById('challenge-timer').style.display = 'none';
+    }
+  }
+
+  // =========================================================================
+  // 13. QUIZ, SHOP & INTERIOR TRANSITIONS
+  // =========================================================================
+  let quizState = null;
+  function releaseMouseForModal() { if (document.pointerLockElement) document.exitPointerLock(); GAME.paused = true; }
+  window.closeModal = function(id) { document.getElementById(id).style.display = 'none'; GAME.paused = false; };
+
+  function startQuiz(bankKey, title, count = 3, rewardMode = 'cash') {
+    releaseMouseForModal();
+    const pool = [...QUIZ_BANK[bankKey]].sort(() => Math.random() - 0.5);
+    quizState = { title, questions: pool.slice(0, Math.min(count, pool.length)), idx: 0, score: 0, timeLeft: 18, answered: false, rewardMode, timer: null };
+    document.getElementById('quiz-title').textContent = title;
+    document.getElementById('quiz-modal').style.display = 'flex';
+    renderQuizQ();
+  }
+  function renderQuizQ() {
+    if (!quizState) return;
+    if (quizState.timer) clearInterval(quizState.timer);
+    if (quizState.idx >= quizState.questions.length) { finishQuiz(); return; }
+    const q = quizState.questions[quizState.idx];
+    quizState.timeLeft = 18; quizState.answered = false;
+    document.getElementById('quiz-cat').textContent = `${q.cat} — Q${quizState.idx + 1}/${quizState.questions.length}`;
+    document.getElementById('quiz-question').textContent = q.q;
+    document.getElementById('quiz-feedback').textContent = '';
+    const rightTxt = q.opts[q.a];
+    const div = document.getElementById('quiz-options'); div.innerHTML = '';
+    [...q.opts].sort(() => Math.random() - 0.5).forEach(opt => {
+      const btn = document.createElement('button'); btn.className = 'quiz-opt'; btn.textContent = opt;
+      btn.onclick = () => answerQuiz(btn, opt === rightTxt, q.info);
+      div.appendChild(btn);
+    });
+    quizState.timer = setInterval(() => {
+      if (!quizState || quizState.answered) return;
+      quizState.timeLeft -= 0.1;
+      document.getElementById('quiz-timer-fill').style.width = `${Math.max(0, (quizState.timeLeft / 18) * 100)}%`;
+      if (quizState.timeLeft <= 0) answerQuiz(null, false, 'Time up! ' + q.info);
+    }, 100);
+  }
+  function answerQuiz(btn, ok, info) {
+    if (!quizState || quizState.answered) return;
+    quizState.answered = true; clearInterval(quizState.timer);
+    if (ok) { quizState.score++; if (btn) btn.classList.add('correct'); sfx.playQuizGood(); document.getElementById('quiz-feedback').textContent = `✔ CORRECT! ${info}`; }
+    else { if (btn) btn.classList.add('wrong'); sfx.playQuizBad(); document.getElementById('quiz-feedback').textContent = `✘ WRONG! ${info}`; }
+    setTimeout(() => { if (quizState) { quizState.idx++; renderQuizQ(); } }, 1400);
+  }
+  function finishQuiz() {
+    const s = quizState.score, t = quizState.questions.length, mode = quizState.rewardMode;
+    window.closeQuizModal();
+    if (mode === 'bankheist') {
+      if (s >= 2) { GAME.cash += 1200; GAME.wanted = 3; GAME.wantedTimer = 28; if (GAME.activeMission === 'm4') GAME.missionData.hacked = true; showToast(`VAULT CRACKED! +$1,200 & 3-Star Escape!`); }
+      else { GAME.wanted = Math.max(GAME.wanted, 2); showToast(`ALARM! Need 2/3 to crack Vault!`); }
+      return;
+    }
+    if (mode === 'armor' && s >= 2) { player.armor = 100; GAME.cash += s * 150; showToast(`FREE 100% ARMOR + $${s*150}!`); return; }
+    if (s > 0) { GAME.cash += s * 250; showToast(`QUIZ DONE (${s}/${t})! +$${s * 250}`); }
+  }
+  window.closeQuizModal = function() { if (quizState && quizState.timer) clearInterval(quizState.timer); quizState = null; document.getElementById('quiz-modal').style.display = 'none'; GAME.paused = false; };
+
+  window.tryStartNearbyQuiz = function(allowRemote = false) {
+    if (GAME.insideBuilding === 'bank') { startQuiz('vault', 'CORAL BANK VAULT HACK', 3, 'bankheist'); return; }
+    if (GAME.insideBuilding === 'club') { startQuiz('bouncer', 'CLUB NEON VIP QUIZ', 3); return; }
+    for (const qk of quizKiosks) if (Math.hypot(player.x - qk.x, player.z - qk.z) < 6) { startQuiz(qk.type, qk.label, 3); return; }
+    if (allowRemote) startQuiz('street', 'LEONIDA MOBILE QUIZ', 3);
+  };
+
+  window.openMissionModal = function() {
+    releaseMouseForModal();
+    const list = document.getElementById('mission-list'); list.innerHTML = '';
+    MISSIONS.forEach(m => {
+      const done = !!GAME.completedMissions[m.id];
+      const row = document.createElement('div'); row.className = 'list-row';
+      row.innerHTML = `<div><h4>${m.title} <span style="color:#80ed99">($${m.reward})</span></h4><p>${m.desc}</p></div>
+        <button class="action-btn ${done ? 'done' : ''}" onclick="window.__pickMission('${m.id}')">${GAME.activeMission === m.id ? 'ACTIVE' : (done ? 'REPLAY' : 'START')}</button>`;
+      list.appendChild(row);
+    });
+    challengeSpots.forEach(c => {
+      const row = document.createElement('div'); row.className = 'list-row';
+      row.innerHTML = `<div><h4>🏁 ${c.name}</h4><p>${c.desc}</p></div><button class="action-btn" onclick="window.__gpsChal('${c.id}')">GPS</button>`;
+      list.appendChild(row);
+    });
+    document.getElementById('mission-modal').style.display = 'flex';
+  };
+  window.__pickMission = id => startMission(id);
+  window.__gpsChal = id => { const c = challengeSpots.find(x => x.id === id); if (c) { setWaypoint(c.x, c.z, 0xffb703); showToast(`GPS Set: ${c.name}`); } closeModal('mission-modal'); };
+
+  function openShopModal() {
+    releaseMouseForModal();
+    const items = [
+      { name: 'Kevlar Vest (+100 Armor)', desc: 'Absorbs gang & police gunfire.', price: 350, buy: () => { player.armor = 100; } },
+      { name: 'Medkit (+100 HP)', desc: 'Full health recovery.', price: 200, buy: () => { player.hp = 100; } },
+      { name: '9mm Pistol Ammo (+48)', desc: 'Sidearm rounds.', price: 150, buy: () => { player.ammo[1] += 48; player.weapon = 1; } },
+      { name: 'Tactical SMG + 120 Rounds', desc: 'Rapid-fire SMG.', price: 650, buy: () => { player.ammo[2] += 120; player.weapon = 2; } }
+    ];
+    const list = document.getElementById('shop-list'); list.innerHTML = '';
+    items.forEach((it, idx) => {
+      const row = document.createElement('div'); row.className = 'list-row';
+      row.innerHTML = `<div><h4>${it.name}</h4><p>${it.desc}</p></div><button class="action-btn" id="buy-${idx}">$${it.price}</button>`;
+      list.appendChild(row);
+      document.getElementById(`buy-${idx}`).onclick = () => {
+        if (GAME.cash >= it.price) { GAME.cash -= it.price; it.buy(); sfx.playCash(); showToast(`Bought ${it.name}!`); }
+        else showToast('Need more cash!');
+      };
+    });
+    document.getElementById('shop-modal').style.display = 'flex';
+  }
+  window.openHelpModal = function() { releaseMouseForModal(); document.getElementById('help-modal').style.display = 'flex'; };
+
+  function fadeTransition(cb) {
+    const c = document.getElementById('fade-curtain'); c.style.opacity = '1';
+    setTimeout(() => { cb(); setTimeout(() => { c.style.opacity = '0'; }, 80); }, 230);
+  }
+  function enterBuilding(b) {
+    if (player.vehicle) exitVehicle();
+    fadeTransition(() => {
+      GAME.savedExteriorPos.set(b.exitX, LAND_Y, b.exitZ); GAME.savedExteriorYaw = player.yaw; GAME.insideBuilding = b.id;
+      worldGroup.visible = false; oceanMesh.visible = false; skyMesh.visible = false;
+      Object.keys(interiors).forEach(k => { if (interiors[k].isGroup) interiors[k].visible = (k === b.id); });
+      scene.fog = new THREE.FogExp2(0x0d091a, 0.014); renderer.setClearColor(0x0d091a);
+      player.x = 0; player.y = 0; player.z = 8.8; player.vy = 0; player.yaw = Math.PI;
+      showToast(`Entered ${b.name}`);
+    });
+  }
+  function exitBuilding() {
+    fadeTransition(() => {
+      GAME.insideBuilding = null;
+      Object.keys(interiors).forEach(k => { if (interiors[k].isGroup) interiors[k].visible = false; });
+      worldGroup.visible = true; oceanMesh.visible = (GAME.curTX >= 0); skyMesh.visible = true;
+      applyTimeOfDay(GAME.timeOfDayIndex);
+      player.x = GAME.savedExteriorPos.x; player.y = LAND_Y; player.z = GAME.savedExteriorPos.z; player.yaw = GAME.savedExteriorYaw;
+    });
+  }
+
+  // =========================================================================
+  // 14. TIME OF DAY, RADIO & INPUT
+  // =========================================================================
+  function applyTimeOfDay(idx) {
+    GAME.timeOfDayIndex = idx % TIME_PRESETS.length;
+    const p = TIME_PRESETS[GAME.timeOfDayIndex];
+    const sunDir = new THREE.Vector3(Math.cos(p.sunAzim), p.sunElev, Math.sin(p.sunAzim)).normalize();
+    skyUniforms.uTopColor.value.setHex(p.skyTop); skyUniforms.uMidColor.value.setHex(p.skyMid);
+    skyUniforms.uHorizonColor.value.setHex(p.skyHorizon); skyUniforms.uSunDir.value.copy(sunDir);
+    skyUniforms.uNight.value = GAME.timeOfDayIndex === 3 ? 1.0 : 0.0;
+    oceanUniforms.uSunDir.value.copy(sunDir); oceanUniforms.uSunColor.value.setHex(p.sunColor);
+    oceanUniforms.uSkyHorizon.value.setHex(p.skyHorizon); oceanUniforms.uFogColor.value.setHex(p.fog);
+    oceanUniforms.uFogDensity.value = p.fogDensity;
+    if (!GAME.insideBuilding) { scene.fog = new THREE.FogExp2(p.fog, p.fogDensity); renderer.setClearColor(p.fog); }
+    sunLight.color.setHex(p.sunColor); sunLight.intensity = p.sunInt;
+    hemiLight.color.setHex(p.hemiSky); hemiLight.groundColor.setHex(p.hemiGround); hemiLight.intensity = p.hemiInt;
+    document.getElementById('time-display').textContent = p.name;
+  }
+  window.cycleTimeOfDay = function() { applyTimeOfDay(GAME.timeOfDayIndex + 1); showToast(`Time: ${TIME_PRESETS[GAME.timeOfDayIndex].name}`); };
+  window.toggleRadio = function() {
+    GAME.radioOn = !GAME.radioOn; sfx.toggleRadio(GAME.radioOn);
+    document.getElementById('radio-line').textContent = GAME.radioOn ? '📻 WAVE 103: SUNRISE SYNTH [ON]' : '📻 WAVE 103: OFF ([R])';
+  };
+
+  const keys = {};
+  let camYaw = -Math.PI * 0.45, camPitch = 0.22, isMouseDown = false;
+  window.addEventListener('keydown', e => {
+    const code = e.code; keys[code] = true;
+    if (!GAME.started) return;
+    if (code === 'Escape') { window.closeQuizModal(); closeModal('mission-modal'); closeModal('shop-modal'); closeModal('help-modal'); return; }
+    if (GAME.paused) return;
+    if (code === 'Digit1') player.weapon = 0;
+    if (code === 'Digit2') player.weapon = 1;
+    if (code === 'Digit3') player.weapon = 2;
+    if (code === 'KeyF') toggleEnterExitVehicle();
+    if (code === 'KeyE') triggerContextInteract();
+    if (code === 'KeyK') window.toggleSkis();
+    if (code === 'KeyV') window.cycleWeather();
+    if (code === 'KeyM') window.openMissionModal();
+    if (code === 'KeyQ') window.tryStartNearbyQuiz(true);
+    if (code === 'KeyR') window.toggleRadio();
+    if (code === 'KeyT') window.cycleTimeOfDay();
+    if (code === 'KeyH') window.openHelpModal();
+    if (code === 'KeyG' && player.vehicle && player.vehicle.type === 'car') sfx.playHorn();
+  });
+  window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+  renderer.domElement.addEventListener('mousedown', e => {
+    if (!GAME.started || GAME.paused || e.target !== renderer.domElement) return;
+    sfx.resume();
+    if (e.button === 0) {
+      isMouseDown = true;
+      if (!document.pointerLockElement && renderer.domElement.requestPointerLock) {
+        try { renderer.domElement.requestPointerLock(); } catch (err) {}
+      }
+      if (!player.vehicle) firePlayerWeapon();
+    }
+  });
+  window.addEventListener('mouseup', () => { isMouseDown = false; });
+  window.addEventListener('mousemove', e => {
+    if (!GAME.started || GAME.paused) return;
+    if (document.pointerLockElement === renderer.domElement || isMouseDown) {
+      camYaw -= e.movementX * 0.0032;
+      camPitch = clamp(camPitch + e.movementY * 0.0026, -0.18, 0.92);
+    }
+  });
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // =========================================================================
+  // 15. INTERACTIONS, COMBAT, SKIING, CAR PUDDLES & BOATS PHYSICS
+  // =========================================================================
+  function toggleEnterExitVehicle() {
+    if (GAME.insideBuilding) return;
+    if (player.vehicle) { exitVehicle(); return; }
+    let best = null, bestD = 6.0;
+    for (const v of vehicles) {
+      if (v.isSmuggler) continue;
+      const d = Math.hypot(v.x - player.x, v.z - player.z);
+      if (d < bestD) { bestD = d; best = v; }
+    }
+    if (best) {
+      if (player.skisEquipped) window.toggleSkis();
+      player.vehicle = best; best.isTraffic = false; playerMesh.visible = false;
+      camYaw = best.yaw + Math.PI; showToast(`Boarded ${best.name}!`);
+    }
+  }
+  function exitVehicle() {
+    const v = player.vehicle; if (!v) return;
+    player.vehicle = null; playerMesh.visible = true;
+    const sx = v.x + Math.cos(v.yaw) * 2.7, sz = v.z - Math.sin(v.yaw) * 2.7;
+    player.x = sx; player.z = sz;
+    player.y = Math.max(WATER_Y - 0.5, getSurfaceHeight(sx, sz, v.y + 1.0));
+    player.vx = 0; player.vy = 0; player.vz = 0;
+  }
+
+  function getNearbyInteraction() {
+    if (GAME.insideBuilding) {
+      for (const item of interiorInteractables) {
+        if (item.interiorId === GAME.insideBuilding && Math.hypot(player.x - item.x, player.z - item.z) < 3.2) return item;
+      }
+      return null;
+    }
+    for (const b of buildingEntries) {
+      if (Math.hypot(player.x - b.x, player.z - b.z) < 3.8) return { label: `[E] Enter ${b.name}`, action: () => enterBuilding(b) };
+    }
+    for (const sec of loadedSectors.values()) {
+      for (const sr of sec.skiRacks) {
+        if (Math.hypot(player.x - sr.x, player.z - sr.z) < 3.8) {
+          return { label: `[E] Put ${player.skisEquipped ? 'Off' : 'On'} Golden Skis (${sr.label})`, action: () => window.toggleSkis() };
+        }
+      }
+    }
+    for (const qk of quizKiosks) if (Math.hypot(player.x - qk.x, player.z - qk.z) < 3.6) return { label: `[E] Play ${qk.label}`, action: () => startQuiz(qk.type, qk.label, 3) };
+    for (const cs of challengeSpots) if (Math.hypot(player.x - cs.x, player.z - cs.z) < 5.5) return { label: `[E] Start ${cs.name}`, action: () => startChallenge(cs) };
+    return null;
+  }
+  function triggerContextInteract() { const act = getNearbyInteraction(); if (act) act.action(); }
+
+  function firePlayerWeapon() {
+    if (player.fireCD > 0 || player.isSwimming) return;
+    if (GAME.insideBuilding === 'shop' || GAME.insideBuilding === 'safehouse') return;
+    const w = player.weapon;
+    const dirX = -Math.sin(camYaw), dirZ = -Math.cos(camYaw), dirY = -Math.sin(camPitch * 0.55);
+    if (w === 0) {
+      player.fireCD = 0.35; sfx.playTone(120, 0.08);
+      for (const n of npcs) if (!n.dead && n.interior === GAME.insideBuilding && Math.hypot(n.x - player.x, n.z - player.z) < 2.8) damageNPC(n, 40);
+      return;
+    }
+    if (player.ammo[w] <= 0) { showToast('Out of ammo!'); player.fireCD = 0.3; return; }
+    player.ammo[w]--; player.fireCD = w === 2 ? 0.11 : 0.28;
+    sfx.playShoot(w === 2);
+    spawnBullet(player.x + dirX * 0.7, player.y + 1.45, player.z + dirZ * 0.7, dirX, dirY, dirZ, true, w === 2 ? 24 : 42, GAME.insideBuilding);
+    if (!GAME.insideBuilding) for (const n of npcs) if (!n.dead && n.role !== 'civ' && Math.hypot(n.x - player.x, n.z - player.z) < 26) n.hostile = true;
+  }
+
+  function damageNPC(n, dmg) {
+    n.hp -= dmg; n.hostile = true;
+    const parent = n.interior ? interiors[n.interior] : worldGroup;
+    spawnParticle(n.x, n.y + 1.3, n.z, (Math.random()-0.5)*3, 2, (Math.random()-0.5)*3, 0xff0044, 0.35, 0.9, parent);
+    if (n.hp <= 0 && !n.dead) {
+      n.dead = true; n.deadTimer = 14; n.mesh.rotation.x = Math.PI / 2; n.mesh.position.y = n.y + 0.25;
+      GAME.cash += n.role === 'civ' ? 40 : 120; player.ammo[1] += 6; player.ammo[2] += 12; sfx.playCash();
+      if (n.role === 'civ' || n.role === 'police') { GAME.wanted = clamp(GAME.wanted + 1, 0, 5); GAME.wantedTimer = 24; }
+    }
+  }
+  function damagePlayer(dmg) {
+    if (GAME.paused) return;
+    if (player.armor > 0) { const abs = Math.min(player.armor, dmg * 0.7); player.armor -= abs; dmg -= abs; }
+    player.hp -= dmg;
+    const fl = document.getElementById('damage-flash'); fl.style.opacity = '1'; setTimeout(() => { fl.style.opacity = '0'; }, 120);
+    if (player.hp <= 0) {
+      if (player.vehicle) exitVehicle();
+      if (GAME.insideBuilding) exitBuilding();
+      player.hp = 100; player.armor = 25; GAME.wanted = 0; GAME.cash = Math.max(0, GAME.cash - 150);
+      player.x = 32; player.y = LAND_Y; player.z = 48; player.vx = 0; player.vz = 0;
+      showToast('WASTED! Rescued at Sunrise Beach Clinic (-$150)');
+    }
+  }
+
+  function resolveWorldCollisions(ent, r) {
+    if (GAME.insideBuilding) {
+      ent.x = clamp(ent.x, -11.1, 11.1); ent.z = clamp(ent.z, -11.1, 11.1);
+      for (const c of (interiorColliders[GAME.insideBuilding] || [])) pushOutBox(ent, c, r);
+      return;
+    }
+    for (const sec of loadedSectors.values()) {
+      for (const c of sec.colliders) {
+        if (ent.y < c.maxY) pushOutBox(ent, c, r);
+      }
+    }
+  }
+  function pushOutBox(ent, c, r) {
+    const cx = clamp(ent.x, c.minX, c.maxX), cz = clamp(ent.z, c.minZ, c.maxZ);
+    const dx = ent.x - cx, dz = ent.z - cz, d2 = dx * dx + dz * dz;
+    if (d2 < r * r) {
+      if (d2 > 0.0001) { const d = Math.sqrt(d2); ent.x += (dx / d) * (r - d); ent.z += (dz / d) * (r - d); }
+      else ent.x += r;
+      if (ent.speed !== undefined) ent.speed *= 0.35;
+    }
+  }
+
+  function isInsideAnyPuddle(x, z) {
+    if (GAME.puddleLevel < 0.2) return false;
+    for (const sec of loadedSectors.values()) {
+      for (const pd of sec.puddles) {
+        if (Math.hypot(x - pd.x, z - pd.z) < pd.r * (0.35 + GAME.puddleLevel * 0.65)) return true;
+      }
+    }
+    return false;
+  }
+
+  function updatePlayerOnFoot(dt) {
+    if (player.fireCD > 0) player.fireCD -= dt;
+    if (isMouseDown && player.weapon === 2) firePlayerWeapon();
+    if (keys['KeyJ']) camYaw += 2.0 * dt;
+    if (keys['KeyL']) camYaw -= 2.0 * dt;
+
+    if (playerMesh.userData.gun) playerMesh.userData.gun.visible = (player.weapon > 0 && !player.skisEquipped && !player.isSwimming);
+
+    const moveF = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+    const moveR = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+    const fX = -Math.sin(camYaw), fZ = -Math.cos(camYaw), rX = Math.cos(camYaw), rZ = -Math.sin(camYaw);
+    let mx = fX * moveF + rX * moveR, mz = fZ * moveF + rZ * moveR;
+    const mLen = Math.hypot(mx, mz);
+
+    let activeSpd = 0;
+
+    if (player.skisEquipped && !GAME.insideBuilding && !player.isSwimming) {
+      // REALISTIC GOLDEN SKI PHYSICS (Slope gravity carving + snow spray!)
+      const hL = getSurfaceHeight(player.x - 0.6, player.z, player.y + 1.0);
+      const hR = getSurfaceHeight(player.x + 0.6, player.z, player.y + 1.0);
+      const hD = getSurfaceHeight(player.x, player.z - 0.6, player.y + 1.0);
+      const hU = getSurfaceHeight(player.x, player.z + 0.6, player.y + 1.0);
+      const slopeX = (hL - hR) / 1.2, slopeZ = (hD - hU) / 1.2;
+      const slopeMag = Math.hypot(slopeX, slopeZ);
+      const onSnowSlope = slopeMag > 0.08 || player.y > 2.2 || GAME.snowLevel > 0.25;
+
+      if (mLen > 0.01) {
+        const thrust = onSnowSlope ? 18 : 11;
+        player.vx += (mx / mLen) * thrust * dt;
+        player.vz += (mz / mLen) * thrust * dt;
+      }
+      if (slopeMag > 0.05) {
+        player.vx += slopeX * 26 * dt;
+        player.vz += slopeZ * 26 * dt;
+      }
+      const skiDrag = onSnowSlope ? 0.65 : 2.8;
+      player.vx *= Math.exp(-skiDrag * dt);
+      player.vz *= Math.exp(-skiDrag * dt);
+      const maxSki = 26;
+      activeSpd = Math.hypot(player.vx, player.vz);
+      if (activeSpd > maxSki) { player.vx *= maxSki / activeSpd; player.vz *= maxSki / activeSpd; activeSpd = maxSki; }
+
+      player.x += player.vx * dt;
+      player.z += player.vz * dt;
+      if (activeSpd > 0.6) {
+        player.yaw = Math.atan2(player.vx, player.vz);
+        if (onSnowSlope && Math.random() < 0.75) {
+          spawnParticle(player.x, player.y + 0.15, player.z, (Math.random()-0.5)*3, 1.8, (Math.random()-0.5)*3, 0xffffff, 0.38, 0.9);
+        }
+      }
+    } else {
+      const sprint = keys['ShiftLeft'] || keys['ShiftRight'];
+      const baseSpd = player.isSwimming ? 5.8 : (sprint ? 11.4 : 7.5);
+      activeSpd = mLen > 0.01 ? baseSpd : 0;
+      if (mLen > 0.01) {
+        mx /= mLen; mz /= mLen;
+        player.x += mx * baseSpd * dt; player.z += mz * baseSpd * dt;
+        const tYaw = Math.atan2(mx, mz);
+        let diff = tYaw - player.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+        player.yaw += diff * Math.min(1, 14 * dt);
+        if (isInsideAnyPuddle(player.x, player.z) && Math.random() < 0.45) {
+          spawnWaterSplash(player.x, LAND_Y, player.z, 2, 2.2);
+        }
+      }
+    }
+
+    resolveWorldCollisions(player, 0.55);
+
+    if (GAME.insideBuilding) {
+      player.isSwimming = false; player.vy -= 22 * dt;
+      if (keys['Space'] && player.y <= 0.02) player.vy = 7.5;
+      player.y += player.vy * dt; if (player.y < 0) { player.y = 0; player.vy = 0; }
+    } else {
+      const gH = getSurfaceHeight(player.x, player.z, player.y + 0.7);
+      const wH = getWaveHeight(player.x, player.z, GAME.time);
+      if (wH - gH > 0.85 && player.y < wH - 0.1) {
+        player.isSwimming = true; player.y += ((wH - 1.1) - player.y) * Math.min(1, 7 * dt); player.vy = 0;
+        if (mLen > 0.1 && Math.random() < 0.25) spawnWaterSplash(player.x, wH, player.z, 1, 1.5);
+      } else {
+        player.isSwimming = false; player.vy -= 22 * dt;
+        if (keys['Space'] && player.y <= gH + 0.18) player.vy = player.skisEquipped ? 10.5 : 8.4;
+        player.y += player.vy * dt;
+        if (player.y < gH) { player.y = gH; player.vy = 0; }
+      }
+    }
+
+    playerMesh.position.set(player.x, player.y, player.z);
+    playerMesh.rotation.y = player.yaw;
+    animateHumanoid(playerMesh, activeSpd, GAME.time, player.isSwimming, player.skisEquipped);
+    sfx.updateAmbient(false, 0, false, false, GAME.weatherMode === 'rain' ? 1 : 0);
+  }
+
+  function updateVehicles(dt) {
+    for (const v of vehicles) {
+      if (v.isSmuggler) continue;
+      if (player.vehicle === v) {
+        if (keys['KeyJ']) camYaw += 2.0 * dt;
+        if (keys['KeyL']) camYaw -= 2.0 * dt;
+        const thr = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+        const str = (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) - (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
+        const brk = keys['Space'], boost = keys['ShiftLeft'] || keys['ShiftRight'];
+
+        if (v.type === 'boat') {
+          const wC = getWaveHeight(v.x, v.z, GAME.time);
+          const fX = Math.sin(v.yaw), fZ = Math.cos(v.yaw), sX = Math.cos(v.yaw), sZ = -Math.sin(v.yaw);
+          const wF = getWaveHeight(v.x + fX * 2.6, v.z + fZ * 2.6, GAME.time);
+          const wB = getWaveHeight(v.x - fX * 2.6, v.z - fZ * 2.6, GAME.time);
+          const wL = getWaveHeight(v.x + sX * 1.3, v.z + sZ * 1.3, GAME.time);
+          const wR = getWaveHeight(v.x - sX * 1.3, v.z - sZ * 1.3, GAME.time);
+
+          const maxSpd = boost ? v.maxSpeed * 1.25 : v.maxSpeed;
+          if (thr !== 0) v.speed += thr * (boost ? v.accel * 1.35 : v.accel) * dt;
+          else v.speed *= Math.exp(-1.2 * dt);
+          v.speed = clamp(v.speed, -11, maxSpd);
+          v.yaw += str * 1.95 * (0.35 + 0.65 * Math.min(1, Math.abs(v.speed) / 8)) * (v.speed >= -0.5 ? 1 : -1) * dt;
+
+          const nx = v.x + Math.sin(v.yaw) * v.speed * dt, nz = v.z + Math.cos(v.yaw) * v.speed * dt;
+          if (getTerrainHeight(nx, nz) < -0.2) { v.x = nx; v.z = nz; } else v.speed *= -0.3;
+
+          const targetY = (wC + wF + wB) / 3 + 0.12;
+          if (v.y > targetY + 0.15) v.vy = (v.vy || 0) - 18 * dt;
+          else v.vy = (targetY - v.y) * 9.5;
+          v.y += v.vy * dt; if (v.y < targetY - 0.35) v.y = targetY - 0.35;
+
+          v.pitch += (-Math.atan2(wF - wB, 5.2) - Math.min(0.22, Math.max(0, v.speed) * 0.006) - v.pitch) * Math.min(1, 8 * dt);
+          v.roll += (Math.atan2(wL - wR, 2.6) - str * Math.min(0.26, Math.abs(v.speed) * 0.01) - v.roll) * Math.min(1, 8 * dt);
+          v.mesh.position.set(v.x, v.y, v.z); v.mesh.rotation.order = 'YXZ';
+          v.mesh.rotation.y = v.yaw; v.mesh.rotation.x = v.pitch; v.mesh.rotation.z = v.roll;
+
+          if (Math.abs(v.speed) > 4 && Math.random() < 0.75) spawnWaterSplash(v.x - fX * 3.1, wC, v.z - fZ * 3.1, 2, 3.2);
+          sfx.updateAmbient(true, Math.abs(v.speed) / v.maxSpeed, true, true, GAME.weatherMode === 'rain' ? 1 : 0);
+        } else {
+          const gH = getSurfaceHeight(v.x, v.z, v.y + 0.7), wH = getWaveHeight(v.x, v.z, GAME.time);
+          const waterD = Math.max(0, wH - gH);
+          v.inWaterPath = waterD > 0.08 && waterD < 1.35;
+          v.flooded = waterD >= 1.35;
+          v.inPuddle = isInsideAnyPuddle(v.x, v.z);
+
+          const topSpd = v.flooded ? 4.5 : (v.inWaterPath ? (v.is4x4 ? v.maxSpeed * 0.78 : v.maxSpeed * 0.62) : v.maxSpeed);
+          if (brk) v.speed *= Math.exp(-3.8 * dt);
+          else if (thr !== 0) v.speed += thr * (v.inWaterPath ? v.accel * 0.68 : v.accel) * dt;
+          else v.speed *= Math.exp(-(v.inWaterPath ? 2.4 : 1.1) * dt);
+          v.speed = clamp(v.speed, -14, topSpd);
+
+          const wetGrip = GAME.wetness > 0.35 ? 1.18 : 1.0;
+          const grip = v.inWaterPath ? 0.72 : (brk ? 1.35 : 1.0) * wetGrip;
+          v.yaw += str * 2.55 * grip * clamp(Math.abs(v.speed) / 7, 0, 1) * (v.speed >= 0 ? 1 : -1) * dt;
+
+          const fX = Math.sin(v.yaw), fZ = Math.cos(v.yaw);
+          const latBlend = (brk || v.inWaterPath || GAME.wetness > 0.45) ? 4.8 : 11.0;
+          v.vx += (fX * v.speed - v.vx) * Math.min(1, latBlend * dt);
+          v.vz += (fZ * v.speed - v.vz) * Math.min(1, latBlend * dt);
+          v.x += v.vx * dt; v.z += v.vz * dt;
+          resolveWorldCollisions(v, 1.9);
+
+          const newG = getSurfaceHeight(v.x, v.z, v.y + 0.9);
+          v.y += (newG - v.y) * Math.min(1, 16 * dt);
+          const aH = getSurfaceHeight(v.x + fX * 1.8, v.z + fZ * 1.8, v.y + 1.0);
+          const bH = getSurfaceHeight(v.x - fX * 1.8, v.z - fZ * 1.8, v.y + 1.0);
+
+          v.mesh.position.set(v.x, v.y, v.z); v.mesh.rotation.order = 'YXZ';
+          v.mesh.rotation.y = v.yaw; v.mesh.rotation.x = -Math.atan2(aH - bH, 3.6);
+          v.mesh.rotation.z = str * Math.min(0.11, Math.abs(v.speed) * 0.004);
+          if (v.mesh.userData.wheels) v.mesh.userData.wheels.forEach(w => { w.rotation.x += v.speed * dt * 1.8; });
+          if (v.mesh.userData.brakeMats) v.mesh.userData.brakeMats.forEach(bm => bm.color.setHex((brk || thr < 0) ? 0xff1144 : 0x770011));
+
+          if ((v.inWaterPath || v.inPuddle

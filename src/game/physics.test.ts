@@ -1,0 +1,176 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  computeCrashDamage,
+  computePursuitDrive,
+  computeWantedStars,
+  getPoliceSpawnTargets,
+  getTrafficSignalPhase,
+  intersectRaySphere,
+  resolveBodyImpulse,
+  shouldTrafficStopForSignalOrCrosswalk,
+  stepSkiPhysics,
+  stepVehiclePhysics,
+} from './physics';
+
+test('vehicle momentum physics accelerates, turns with drift slip, and tilts suspension', () => {
+  let state = {
+    x: 0,
+    z: 0,
+    vx: 0,
+    vz: 0,
+    yaw: 0,
+    pitchTilt: 0,
+    rollTilt: 0,
+    forwardSpeed: 0,
+  };
+
+  for (let i = 0; i < 30; i++) {
+    state = stepVehiclePhysics(state, 0.03, {
+      throttle: 1,
+      steer: 0.6,
+      boost: false,
+      maxSpeed: 40,
+      accel: 25,
+      steerRate: 2.2,
+      grip: 4.5,
+      mass: 1500,
+    });
+  }
+
+  assert.ok(state.forwardSpeed > 12, 'Car should build forward momentum');
+  assert.ok(Math.abs(state.yaw) > 0.2, 'Car should steer around corner');
+  assert.ok(Math.abs(state.rollTilt) > 0.01, 'Suspension should lean in corners');
+});
+
+test('rigid-body impulse collision transfers momentum weighted by mass and prevents tunneling', () => {
+  const truck = { x: 0, z: 0, vx: 20, vz: 0, radius: 2.5, mass: 5000 };
+  const cone = { x: 2.2, z: 0, vx: 0, vz: 0, radius: 0.4, mass: 10 };
+
+  const res = resolveBodyImpulse(truck, cone, 0.7);
+  assert.equal(res.collided, true);
+  assert.ok(res.impactSpeed > 18);
+  assert.ok(cone.vx > 25, 'Lightweight cone should launch forward on truck impact');
+  assert.ok(truck.vx > 18, 'Heavy LKW truck loses very little speed hitting a cone');
+  assert.ok(cone.x - truck.x >= truck.radius + cone.radius - 0.01, 'Bodies must separate cleanly');
+});
+
+test('heavy crash damage triggers fatal explosion at catastrophic impact speeds', () => {
+  const bump = computeCrashDamage(5);
+  assert.equal(bump.vehicleDamage, 0);
+  assert.equal(bump.isFatalExplosion, false);
+
+  const heavy = computeCrashDamage(33);
+  assert.ok(heavy.vehicleDamage > 100);
+  assert.ok(heavy.playerDamage > 20);
+  assert.equal(heavy.isFatalExplosion, true);
+});
+
+test('traffic lights cycle cleanly and cars stop at red lights or zebra crosswalk pedestrians', () => {
+  const p0 = getTrafficSignalPhase(2);
+  assert.equal(p0.nsColor, 'green');
+  assert.equal(p0.ewColor, 'red');
+
+  const p1 = getTrafficSignalPhase(10);
+  assert.equal(p1.nsColor, 'red');
+  assert.equal(p1.ewColor, 'green');
+
+  // Northbound car approaching stop line at z=16 during NS red
+  const stopForRed = shouldTrafficStopForSignalOrCrosswalk({
+    vx: 76,
+    vz: 16 + 15, // 15m south of line=16, stopCoord = 16 + 9.5 = 25.5, 5.5m ahead!
+    laneAxis: 'z',
+    laneDir: -1,
+    elapsedSec: 10,
+    stopLines: [-44, 16, 76],
+    crosswalkPeds: [],
+  });
+  assert.equal(stopForRed, true, 'Traffic must brake on red Ampel signal');
+
+  // Even on green light, car must yield for pedestrian crossing on Zebra!
+  const stopForZebra = shouldTrafficStopForSignalOrCrosswalk({
+    vx: 76,
+    vz: 10,
+    laneAxis: 'z',
+    laneDir: 1,
+    elapsedSec: 2, // green light!
+    stopLines: [-44, 16, 76],
+    crosswalkPeds: [{ x: 77, z: 16 }],
+  });
+  assert.equal(stopForZebra, true, 'Traffic must yield at Zebra crosswalk when pedestrian is crossing');
+});
+
+test('ballistic ray-sphere intersection detects hits against SWAT & helicopter', () => {
+  const hitHeli = intersectRaySphere(0, 1.5, 0, 0, 0.5, 0.866, 0, 16, 25, 3.2, 120);
+  assert.ok(hitHeli !== null && hitHeli > 20 && hitHeli < 35);
+
+  const missHeli = intersectRaySphere(0, 1.5, 0, 1, 0, 0, 0, 16, 25, 3.2, 120);
+  assert.equal(missHeli, null);
+});
+
+test('wanted star thresholds escalate cleanly to 3-star SWAT and 5-star Helicopter', () => {
+  assert.equal(computeWantedStars(0), 0);
+  assert.equal(computeWantedStars(45), 3);
+  assert.equal(computeWantedStars(92), 5);
+
+  const three = getPoliceSpawnTargets(3);
+  assert.ok(three.swatVans >= 1 && three.swatOfficers >= 2);
+  assert.equal(three.helicopter, false);
+
+  const five = getPoliceSpawnTargets(5);
+  assert.equal(five.helicopter, true);
+  assert.ok(five.swatVans >= 2);
+});
+
+test('tactical police pursuit steers toward flanking box and holds standoff distance instead of constant ramming', () => {
+  const far = computePursuitDrive({
+    vehX: 0,
+    vehZ: -40,
+    vehYaw: 0,
+    targetX: 0,
+    targetZ: 0,
+    flankIndex: 0,
+    wantedStars: 2,
+    kind: 'police',
+    dt: 0.03,
+  });
+  assert.ok(far.speed > 15, 'Cruiser accelerates when closing gap from far away');
+
+  const close = computePursuitDrive({
+    vehX: 3,
+    vehZ: 3,
+    vehYaw: 0,
+    targetX: 0,
+    targetZ: 0,
+    flankIndex: 0,
+    wantedStars: 2,
+    kind: 'police',
+    dt: 0.03,
+  });
+  assert.equal(close.speed, 0, 'Cruiser must stop within standoff perimeter rather than ramming player repeatedly');
+});
+
+test('downhill ski carving accelerates naturally down mountain gradient', () => {
+  let vx = 0;
+  let vz = 0;
+  let yaw = Math.PI * 0.35;
+  let speed = 0;
+  for (let i = 0; i < 40; i++) {
+    const res = stepSkiPhysics({
+      vx,
+      vz,
+      yaw,
+      slopeGradX: -0.35, // terrain climbs west, slopes down east
+      slopeGradZ: -0.2,  // terrain slopes down south
+      forwardInput: 0,
+      steerInput: 0,
+      dt: 0.03,
+    });
+    vx = res.vx;
+    vz = res.vz;
+    yaw = res.yaw;
+    speed = res.speed;
+  }
+  assert.ok(speed > 5, 'Skis must accelerate downhill under gravity');
+  assert.ok(vx > 0 && vz > 0, 'Velocity must point downhill downslope');
+});

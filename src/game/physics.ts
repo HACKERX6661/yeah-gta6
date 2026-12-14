@@ -1,0 +1,344 @@
+export interface VehiclePhysicsState {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+  pitchTilt: number;
+  rollTilt: number;
+  forwardSpeed: number;
+}
+
+export interface VehicleControlInput {
+  throttle: number; // -1..1
+  steer: number; // -1..1
+  boost: boolean;
+  maxSpeed: number;
+  accel: number;
+  steerRate: number;
+  grip: number;
+  mass: number;
+}
+
+export interface PhysicsBody {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  radius: number;
+  mass: number;
+}
+
+export type SignalColor = 'green' | 'yellow' | 'red';
+
+export function stepVehiclePhysics(
+  state: VehiclePhysicsState,
+  dt: number,
+  input: VehicleControlInput,
+): VehiclePhysicsState {
+  const safeDt = Math.min(0.05, Math.max(0.001, dt));
+  const boostMul = input.boost ? 1.38 : 1.0;
+  const maxSpd = input.maxSpeed * boostMul;
+
+  const fwdX = Math.sin(state.yaw);
+  const fwdZ = Math.cos(state.yaw);
+  const rightX = Math.cos(state.yaw);
+  const rightZ = -Math.sin(state.yaw);
+
+  let vFwd = state.vx * fwdX + state.vz * fwdZ;
+  let vLat = state.vx * rightX + state.vz * rightZ;
+
+  if (Math.abs(input.throttle) > 0.01) {
+    const accelForce = input.throttle * input.accel * boostMul;
+    vFwd += accelForce * safeDt;
+  } else {
+    vFwd *= Math.max(0, 1 - safeDt * 1.9);
+  }
+
+  vFwd = Math.max(-maxSpd * 0.45, Math.min(maxSpd, vFwd));
+
+  const speedFactor = Math.min(1, Math.abs(vFwd) / 7.5);
+  const reverseFlip = vFwd >= -0.3 ? 1 : -1;
+  const nextYaw = state.yaw - input.steer * input.steerRate * speedFactor * reverseFlip * safeDt;
+
+  const newFwdX = Math.sin(nextYaw);
+  const newFwdZ = Math.cos(nextYaw);
+  const newRightX = Math.cos(nextYaw);
+  const newRightZ = -Math.sin(nextYaw);
+
+  vLat *= Math.max(0, 1 - safeDt * input.grip);
+
+  const nextVx = newFwdX * vFwd + newRightX * vLat;
+  const nextVz = newFwdZ * vFwd + newRightZ * vLat;
+
+  const nextX = state.x + nextVx * safeDt;
+  const nextZ = state.z + nextVz * safeDt;
+
+  const targetPitch = -input.throttle * 0.055;
+  const targetRoll = input.steer * speedFactor * 0.085;
+  const tiltLerp = Math.min(1, safeDt * 9.5);
+  const pitchTilt = state.pitchTilt + (targetPitch - state.pitchTilt) * tiltLerp;
+  const rollTilt = state.rollTilt + (targetRoll - state.rollTilt) * tiltLerp;
+
+  return {
+    x: nextX,
+    z: nextZ,
+    vx: nextVx,
+    vz: nextVz,
+    yaw: nextYaw,
+    pitchTilt,
+    rollTilt,
+    forwardSpeed: vFwd,
+  };
+}
+
+export function resolveBodyImpulse(
+  a: PhysicsBody,
+  b: PhysicsBody,
+  restitution = 0.45,
+): { collided: boolean; impactSpeed: number } {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const dist = Math.hypot(dx, dz);
+  const minDist = a.radius + b.radius;
+
+  if (dist >= minDist) {
+    return { collided: false, impactSpeed: 0 };
+  }
+
+  const nx = dist > 0.0001 ? dx / dist : 1;
+  const nz = dist > 0.0001 ? dz / dist : 0;
+  const overlap = minDist - dist;
+
+  const invMassA = a.mass > 0 ? 1 / a.mass : 0;
+  const invMassB = b.mass > 0 ? 1 / b.mass : 0;
+  const invMassSum = invMassA + invMassB;
+  if (invMassSum <= 0) return { collided: false, impactSpeed: 0 };
+
+  const corr = overlap / invMassSum;
+  a.x -= nx * corr * invMassA;
+  a.z -= nz * corr * invMassA;
+  b.x += nx * corr * invMassB;
+  b.z += nz * corr * invMassB;
+
+  const rvx = b.vx - a.vx;
+  const rvz = b.vz - a.vz;
+  const velAlongNormal = rvx * nx + rvz * nz;
+
+  if (velAlongNormal > 0) {
+    return { collided: true, impactSpeed: 0 };
+  }
+
+  const j = (-(1 + restitution) * velAlongNormal) / invMassSum;
+  a.vx -= j * invMassA * nx;
+  a.vz -= j * invMassA * nz;
+  b.vx += j * invMassB * nx;
+  b.vz += j * invMassB * nz;
+
+  return { collided: true, impactSpeed: -velAlongNormal };
+}
+
+export function computeCrashDamage(impactSpeed: number): {
+  vehicleDamage: number;
+  playerDamage: number;
+  isFatalExplosion: boolean;
+} {
+  if (impactSpeed < 10) {
+    return { vehicleDamage: 0, playerDamage: 0, isFatalExplosion: false };
+  }
+  const vehicleDamage = Math.round((impactSpeed - 9) * 5.4);
+  const playerDamage = impactSpeed > 16 ? Math.round((impactSpeed - 15) * 1.9) : 0;
+  const isFatalExplosion = impactSpeed >= 30;
+  return { vehicleDamage, playerDamage, isFatalExplosion };
+}
+
+export function getTrafficSignalPhase(elapsedSec: number): {
+  nsColor: SignalColor;
+  ewColor: SignalColor;
+} {
+  // 16s full cycle: 0..6 NS green / EW red, 6..8 NS yellow / EW red, 8..14 EW green / NS red, 14..16 EW yellow / NS red
+  const t = ((elapsedSec % 16) + 16) % 16;
+  if (t < 6) return { nsColor: 'green', ewColor: 'red' };
+  if (t < 8) return { nsColor: 'yellow', ewColor: 'red' };
+  if (t < 14) return { nsColor: 'red', ewColor: 'green' };
+  return { nsColor: 'red', ewColor: 'yellow' };
+}
+
+export function shouldTrafficStopForSignalOrCrosswalk(opts: {
+  vx: number;
+  vz: number;
+  laneAxis: 'x' | 'z';
+  laneDir: 1 | -1;
+  elapsedSec: number;
+  stopLines: ReadonlyArray<number>;
+  crosswalkPeds: ReadonlyArray<{ x: number; z: number }>;
+}): boolean {
+  const phase = getTrafficSignalPhase(opts.elapsedSec);
+  const myColor = opts.laneAxis === 'z' ? phase.nsColor : phase.ewColor;
+  const pos = opts.laneAxis === 'z' ? opts.vz : opts.vx;
+
+  // Check red/yellow traffic light stop line 6m to 16m ahead
+  if (myColor !== 'green') {
+    for (const line of opts.stopLines) {
+      const stopCoord = line - opts.laneDir * 9.5;
+      const distAhead = (stopCoord - pos) * opts.laneDir;
+      if (distAhead > 0.5 && distAhead < 11.0) {
+        return true;
+      }
+    }
+  }
+
+  // Always yield at Zebra crosswalks if any pedestrian is walking across in front!
+  for (const ped of opts.crosswalkPeds) {
+    const alongDist = ((opts.laneAxis === 'z' ? ped.z : ped.x) - pos) * opts.laneDir;
+    const perpDist = Math.abs((opts.laneAxis === 'z' ? ped.x : ped.z) - (opts.laneAxis === 'z' ? opts.vx : opts.vz));
+    if (alongDist > 2.5 && alongDist < 12.5 && perpDist < 6.5) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function intersectRaySphere(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  radius: number,
+  maxDist = 180,
+): number | null {
+  const fx = ox - cx;
+  const fy = oy - cy;
+  const fz = oz - cz;
+  const b = 2 * (fx * dx + fy * dy + fz * dz);
+  const c = fx * fx + fy * fy + fz * fz - radius * radius;
+  const disc = b * b - 4 * c;
+  if (disc < 0) return null;
+  const sqrtD = Math.sqrt(disc);
+  const t1 = (-b - sqrtD) * 0.5;
+  const t2 = (-b + sqrtD) * 0.5;
+  const t = t1 >= 0.2 ? t1 : t2 >= 0.2 ? t2 : -1;
+  if (t < 0 || t > maxDist) return null;
+  return t;
+}
+
+export function computeWantedStars(heat: number): number {
+  if (heat >= 85) return 5;
+  if (heat >= 62) return 4;
+  if (heat >= 38) return 3;
+  if (heat >= 18) return 2;
+  if (heat >= 5) return 1;
+  return 0;
+}
+
+export function getPoliceSpawnTargets(stars: number): {
+  policeCars: number;
+  swatVans: number;
+  swatOfficers: number;
+  helicopter: boolean;
+} {
+  switch (stars) {
+    case 1:
+      return { policeCars: 1, swatVans: 0, swatOfficers: 0, helicopter: false };
+    case 2:
+      return { policeCars: 2, swatVans: 0, swatOfficers: 0, helicopter: false };
+    case 3:
+      return { policeCars: 2, swatVans: 1, swatOfficers: 3, helicopter: false };
+    case 4:
+      return { policeCars: 2, swatVans: 2, swatOfficers: 5, helicopter: false };
+    case 5:
+      return { policeCars: 3, swatVans: 2, swatOfficers: 6, helicopter: true };
+    default:
+      return { policeCars: 0, swatVans: 0, swatOfficers: 0, helicopter: false };
+  }
+}
+
+/**
+ * Tactical pursuit steering: police cruisers intercept toward a flanking box around
+ * the player and hold standoff distance (~9m) instead of relentlessly nose-ramming
+ * every second. High wanted levels (4-5★) allow closer SWAT boxing.
+ */
+export function computePursuitDrive(opts: {
+  vehX: number;
+  vehZ: number;
+  vehYaw: number;
+  targetX: number;
+  targetZ: number;
+  flankIndex: number;
+  wantedStars: number;
+  kind: 'police' | 'swat';
+  dt: number;
+}): { nextYaw: number; speed: number } {
+  const flankAngles = [Math.PI * 0.42, -Math.PI * 0.42, Math.PI * 0.85, -Math.PI * 0.85];
+  const flankAngle = flankAngles[opts.flankIndex % flankAngles.length];
+  const standoffRadius = opts.wantedStars >= 4 ? 7.5 : 10.5;
+  const aimX = opts.targetX + Math.sin(flankAngle) * standoffRadius;
+  const aimZ = opts.targetZ + Math.cos(flankAngle) * standoffRadius;
+
+  const dxPlayer = opts.targetX - opts.vehX;
+  const dzPlayer = opts.targetZ - opts.vehZ;
+  const distToPlayer = Math.hypot(dxPlayer, dzPlayer);
+
+  const dxAim = aimX - opts.vehX;
+  const dzAim = aimZ - opts.vehZ;
+  const distToAim = Math.hypot(dxAim, dzAim);
+
+  const desiredYaw = Math.atan2(dxAim, dzAim);
+  let diff = desiredYaw - opts.vehYaw;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  const maxTurn = 2.1 * Math.min(0.05, opts.dt);
+  const nextYaw = opts.vehYaw + Math.max(-maxTurn, Math.min(maxTurn, diff));
+
+  const maxSpeed = opts.kind === 'swat' ? 18 : 20.5;
+  let speed = 0;
+  if (distToPlayer < 8.0) {
+    speed = 0; // Hold perimeter & let officers engage instead of endlessly bumping
+  } else if (distToAim > 14) {
+    speed = maxSpeed;
+  } else if (distToAim > 4) {
+    speed = maxSpeed * 0.45;
+  }
+  return { nextYaw, speed };
+}
+
+/**
+ * Downhill carving ski physics: accelerates naturally down terrain slope and
+ * supports carving turns across snowfields.
+ */
+export function stepSkiPhysics(opts: {
+  vx: number;
+  vz: number;
+  yaw: number;
+  slopeGradX: number;
+  slopeGradZ: number;
+  forwardInput: number;
+  steerInput: number;
+  dt: number;
+}): { vx: number; vz: number; yaw: number; speed: number } {
+  const safeDt = Math.min(0.05, Math.max(0.001, opts.dt));
+  const nextYaw = opts.yaw - opts.steerInput * 2.1 * safeDt;
+  const fwdX = Math.sin(nextYaw);
+  const fwdZ = Math.cos(nextYaw);
+
+  // Gravity acceleration downhill (-gradient)
+  const gravAccel = 22.0;
+  let vx = opts.vx - opts.slopeGradX * gravAccel * safeDt + fwdX * opts.forwardInput * 10.5 * safeDt;
+  let vz = opts.vz - opts.slopeGradZ * gravAccel * safeDt + fwdZ * opts.forwardInput * 10.5 * safeDt;
+
+  // Carving edge alignment + gentle snow drag
+  const rawSpd = Math.hypot(vx, vz);
+  const clampedSpd = Math.min(34, rawSpd * Math.max(0, 1 - safeDt * 0.42));
+  const align = Math.min(1, safeDt * 3.8);
+  const sign = vx * fwdX + vz * fwdZ >= -0.2 ? 1 : -0.6;
+  vx = vx * (1 - align) + fwdX * clampedSpd * sign * align;
+  vz = vz * (1 - align) + fwdZ * clampedSpd * sign * align;
+
+  return { vx, vz, yaw: nextYaw, speed: Math.hypot(vx, vz) };
+}

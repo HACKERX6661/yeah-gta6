@@ -188,11 +188,11 @@ export function shouldTrafficStopForSignalOrCrosswalk(opts: {
     }
   }
 
-  // Always yield at Zebra crosswalks if any pedestrian is walking across in front!
+  // Always yield at Zebra crosswalks if any pedestrian is actually crossing inside the lane path!
   for (const ped of opts.crosswalkPeds) {
     const alongDist = ((opts.laneAxis === 'z' ? ped.z : ped.x) - pos) * opts.laneDir;
     const perpDist = Math.abs((opts.laneAxis === 'z' ? ped.x : ped.z) - (opts.laneAxis === 'z' ? opts.vx : opts.vz));
-    if (alongDist > 2.5 && alongDist < 12.5 && perpDist < 6.5) {
+    if (alongDist > 2.5 && alongDist < 12.5 && perpDist < 2.8) {
       return true;
     }
   }
@@ -342,3 +342,157 @@ export function stepSkiPhysics(opts: {
 
   return { vx, vz, yaw: nextYaw, speed: Math.hypot(vx, vz) };
 }
+
+export interface GondolaPoint3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface GondolaCabinPose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  t: number;
+  goingUp: boolean;
+  inStation: 'base' | 'summit' | null;
+  doorOpen: number;
+}
+
+/**
+ * Arched catenary/pylon cable height so cabins stay cleanly above the convex
+ * Mount Leonida mountain slope all the way between Base and Summit.
+ */
+export function gondolaCablePointAt(
+  t: number,
+  base: GondolaPoint3,
+  summit: GondolaPoint3,
+  liftHeight: number,
+  archHeight = 28.0,
+): GondolaPoint3 {
+  const clamped = Math.max(0, Math.min(1, t));
+  return {
+    x: base.x + (summit.x - base.x) * clamped,
+    y:
+      base.y +
+      liftHeight +
+      (summit.y - base.y) * clamped +
+      Math.sin(clamped * Math.PI) * archHeight,
+    z: base.z + (summit.z - base.z) * clamped,
+  };
+}
+
+/**
+ * Continuous circulating twin-cable gondola loop kinematics for N cabins.
+ * 0.00..0.44 = Upbound (+right cable), 0.44..0.50 = Summit bullwheel turn,
+ * 0.50..0.94 = Downbound (-left cable), 0.94..1.00 = Base bullwheel turn.
+ */
+export function computeGondolaPose(opts: {
+  loopPhase: number;
+  cabinIndex: number;
+  totalCabins: number;
+  base: GondolaPoint3;
+  summit: GondolaPoint3;
+  liftHeight: number;
+  cableHalfWidth?: number;
+  archHeight?: number;
+}): GondolaCabinPose {
+  const cableHalfWidth = opts.cableHalfWidth ?? 2.1;
+  const archHeight = opts.archHeight ?? 28.0;
+  const total = Math.max(1, opts.totalCabins);
+  const u = (((opts.loopPhase + opts.cabinIndex / total) % 1) + 1) % 1;
+
+  const dx = opts.summit.x - opts.base.x;
+  const dz = opts.summit.z - opts.base.z;
+  const horizLen = Math.max(0.001, Math.hypot(dx, dz));
+  const fx = dx / horizLen;
+  const fz = dz / horizLen;
+  const rx = -fz;
+  const rz = fx;
+  const upYaw = Math.atan2(fx, fz);
+  const downYaw = Math.atan2(-fx, -fz);
+
+  let cx = opts.base.x;
+  let cy = opts.base.y + opts.liftHeight;
+  let cz = opts.base.z;
+  let yaw = upYaw;
+  let t = 0;
+  let goingUp = true;
+
+  if (u < 0.44) {
+    t = u / 0.44;
+    const pt = gondolaCablePointAt(t, opts.base, opts.summit, opts.liftHeight, archHeight);
+    cx = pt.x + rx * cableHalfWidth;
+    cy = pt.y;
+    cz = pt.z + rz * cableHalfWidth;
+    yaw = upYaw;
+    goingUp = true;
+  } else if (u < 0.5) {
+    t = 1;
+    const a = ((u - 0.44) / 0.06) * Math.PI;
+    const lat = Math.cos(a) * cableHalfWidth;
+    const fwd = Math.sin(a) * cableHalfWidth;
+    const pt = gondolaCablePointAt(1, opts.base, opts.summit, opts.liftHeight, archHeight);
+    cx = pt.x + rx * lat + fx * fwd;
+    cy = pt.y;
+    cz = pt.z + rz * lat + fz * fwd;
+    yaw = upYaw - a;
+    goingUp = a < Math.PI * 0.5;
+  } else if (u < 0.94) {
+    t = 1 - (u - 0.5) / 0.44;
+    const pt = gondolaCablePointAt(t, opts.base, opts.summit, opts.liftHeight, archHeight);
+    cx = pt.x - rx * cableHalfWidth;
+    cy = pt.y;
+    cz = pt.z - rz * cableHalfWidth;
+    yaw = downYaw;
+    goingUp = false;
+  } else {
+    t = 0;
+    const a = ((u - 0.94) / 0.06) * Math.PI;
+    const lat = -Math.cos(a) * cableHalfWidth;
+    const fwd = -Math.sin(a) * cableHalfWidth;
+    const pt = gondolaCablePointAt(0, opts.base, opts.summit, opts.liftHeight, archHeight);
+    cx = pt.x + rx * lat + fx * fwd;
+    cy = pt.y;
+    cz = pt.z + rz * lat + fz * fwd;
+    yaw = downYaw - a;
+    goingUp = a >= Math.PI * 0.5;
+  }
+
+  const inStation: 'base' | 'summit' | null = t < 0.075 ? 'base' : t > 0.925 ? 'summit' : null;
+  const doorOpen = inStation === 'base'
+    ? Math.max(0, Math.min(1, 1 - t / 0.075))
+    : inStation === 'summit'
+      ? Math.max(0, Math.min(1, (t - 0.925) / 0.075))
+      : 0;
+
+  return { x: cx, y: cy, z: cz, yaw, t, goingUp, inStation, doorOpen };
+}
+
+/**
+ * Walkable elevated timber boarding decks + east access ramps at Base and Summit gondola stations.
+ */
+export function getGondolaStationFloorY(
+  x: number,
+  z: number,
+  base: GondolaPoint3,
+  summit: GondolaPoint3,
+): { onDeck: boolean; floorY: number; station: 'base' | 'summit' | null } {
+  for (const [label, st] of [
+    ['base', base],
+    ['summit', summit],
+  ] as const) {
+    const dx = x - st.x;
+    const dz = z - st.z;
+    if (Math.abs(dx) <= 5.2 && Math.abs(dz) <= 4.8) {
+      return { onDeck: true, floorY: st.y + 2.0, station: label };
+    }
+    if (dx > 5.2 && dx <= 11.4 && Math.abs(dz) <= 3.1) {
+      const rampT = 1 - (dx - 5.2) / 6.2;
+      return { onDeck: true, floorY: st.y + Math.max(0, rampT) * 2.0, station: label };
+    }
+  }
+  return { onDeck: false, floorY: 0, station: null };
+}
+

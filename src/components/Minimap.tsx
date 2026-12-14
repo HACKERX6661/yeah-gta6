@@ -92,11 +92,17 @@ export const Minimap: React.FC<MinimapProps> = ({ hud, world }) => {
     ctx.lineTo(wx1, wz1);
     ctx.stroke();
 
-    // Enterable Interior Buildings (Gun Shop, Bank, Fresh Fruit Market)
+    // Enterable Interior Buildings (Gun Shop, Bank, Fresh Fruit Market, Summit Punsch Hut)
     for (const b of world.buildings) {
       const [bx0, bz0] = toMap(b.x - b.width * 0.5, b.z - b.depth * 0.5);
       ctx.fillStyle =
-        b.kind === 'gunshop' ? '#f59e0b' : b.kind === 'bank' ? '#38bdf8' : '#22c55e';
+        b.kind === 'gunshop'
+          ? '#f59e0b'
+          : b.kind === 'bank'
+            ? '#38bdf8'
+            : b.kind === 'punsch_shop'
+              ? '#ea580c'
+              : '#22c55e';
       ctx.fillRect(bx0, bz0, b.width * scale, b.depth * scale);
       ctx.strokeStyle = '#09090b';
       ctx.lineWidth = 1;

@@ -11,7 +11,7 @@ import {
 
 test('world blueprint grounds every tree, house, enterable shop, prop, car, and NPC with zero floating objects', () => {
   const world = generateWorldBlueprint(2026);
-  assert.ok(world.buildings.length === 3);
+  assert.ok(world.buildings.length === 4);
   assert.ok(world.houses.length >= 60);
   assert.ok(world.trees.length >= 220, 'Forest and palm groves should populate hundreds of grounded trees');
   assert.ok(world.signals.length >= 12, 'Major intersections should have traffic lights (Ampeln)');
@@ -79,5 +79,62 @@ test('ocean waves and anti-flashbang atmosphere remain calibrated across Clear/R
     const atm = computeAtmosphereState(h, weather);
     assert.ok(atm.sunIntensity <= 1.45, 'Sun intensity capped to prevent flashbang glare');
     assert.ok(atm.exposure <= 0.9, 'Exposure calibrated to avoid whiteout');
+  }
+});
+
+test('LKW trucks match traffic lane directions and parked starter vehicles do not block traffic near spawn', () => {
+  const world = generateWorldBlueprint(2026);
+  const parked = world.vehicles.filter((v) => !v.isTraffic && v.kind !== 'boat');
+  const traffic = world.vehicles.filter((v) => v.isTraffic && v.kind !== 'boat');
+
+  for (const pc of parked) {
+    for (const tr of traffic) {
+      if (tr.laneAxis === 'z') {
+        assert.ok(Math.abs(pc.x - tr.x) >= 4.0, `Parked ${pc.id} at x=${pc.x} overlaps NS lane ${tr.x}`);
+      }
+      if (tr.laneAxis === 'x') {
+        assert.ok(Math.abs(pc.z - tr.z) >= 4.0, `Parked ${pc.id} at z=${pc.z} overlaps EW lane ${tr.z}`);
+      }
+    }
+  }
+
+  const lkws = traffic.filter((v) => v.kind === 'truck');
+  assert.ok(lkws.length >= 5, 'Should spawn at least 5 moving LKW trucks');
+  for (const lk of lkws) {
+    if (lk.laneAxis === 'z') {
+      // Northbound (dir=-1) drives left of road center; southbound (dir=+1) drives right of road center
+      assert.ok(lk.laneDir === -1 ? lk.x % 10 < 5 : true);
+    }
+  }
+
+  const bank = world.buildings.find((b) => b.kind === 'bank')!;
+  const bankVault = bank.stations.find((s) => s.kind === 'bank_vault')!;
+  const intoVault = resolveWorldCollision(bankVault.x, bankVault.z, 0.5, world, false);
+  assert.ok(Math.abs(intoVault.x - bankVault.x) < 0.05, 'Player can walk cleanly up to Bank Vault');
+
+  const skiGps = world.gpsTargets.find((g) => g.id === 'gondola');
+  assert.ok(skiGps && skiGps.name.includes('Ski Resort'), 'Ski Resort GPS target is listed');
+
+  // Verify Ski Resort Base & Parkplatz sit flat at 1.6m, Summit Village sits flat at 65.6m, and Punsch Hut is walkable
+  assert.ok(Math.abs(groundHeightAt(-322, -150) - 1.6) < 0.01, 'Gondola Base sits flat at CITY_ELEV');
+  assert.ok(Math.abs(groundHeightAt(-304, -142) - 1.6) < 0.01, 'Ski Parkplatz sits flat at CITY_ELEV');
+  const punsch = world.buildings.find((b) => b.kind === 'punsch_shop')!;
+  assert.ok(punsch, 'Summit Punsch Ski Hut exists');
+  assert.ok(Math.abs(punsch.groundY - 65.6) < 0.05, 'Summit Punsch Hut sits flush on flat Summit plateau');
+  assert.ok(Math.abs(groundHeightAt(-492, -292) - 65.6) < 0.05, 'Gingerbread House sits flush on flat Summit plateau');
+
+  const punschCounter = punsch.stations.find((s) => s.kind === 'punsch_counter')!;
+  const intoPunsch = resolveWorldCollision(punschCounter.x, punschCounter.z, 0.5, world, false);
+  assert.ok(Math.abs(intoPunsch.z - punschCounter.z) < 0.05, 'Player can walk through South door up to Punsch counter');
+
+  for (const tree of world.trees) {
+    assert.ok(
+      Math.hypot(tree.x - world.gondola.summitX, tree.z - world.gondola.summitZ) >= 34,
+      `Wild tree ${tree.id} must not spawn on Summit village plateau`,
+    );
+    assert.ok(
+      !(tree.x >= -320 && tree.x <= -286 && tree.z >= -158 && tree.z <= -126),
+      `Wild tree ${tree.id} must not spawn inside Ski Parkplatz`,
+    );
   }
 });

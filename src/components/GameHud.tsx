@@ -23,6 +23,7 @@ interface GameHudProps {
   onToggleMute: () => void;
   onToggleVoice: () => void;
   onToggleSkis: () => void;
+  onTeleportSkiResort: () => void;
   onTogglePause: () => void;
   onSetTimePreset: (preset: TimePreset) => void;
   onSetWeather: (weather: WeatherMode) => void;
@@ -61,6 +62,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onToggleVoice,
   onToggleSkis,
+  onTeleportSkiResort,
   onTogglePause,
   onSetTimePreset,
   onSetWeather,
@@ -117,6 +119,27 @@ export const GameHud: React.FC<GameHudProps> = ({
             <span className="text-emerald-400 font-bold tabular-nums">
               +${hud.missionPassedInfo.reward.toLocaleString()}
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* Roblox Doors-Inspired BANK SEEK CHASE Survival Banner */}
+      {hud.seekChase?.active && !hud.missionPassedInfo && (
+        <div
+          data-testid="seek-chase-banner"
+          className="fixed left-1/2 top-16 sm:top-20 -translate-x-1/2 z-20 pointer-events-none text-center px-5 py-2.5 bg-slate-950/95 border-2 border-rose-500 rounded-md shadow-2xl"
+        >
+          <div className="font-display text-base sm:text-xl font-black tracking-widest uppercase text-rose-400">
+            {hud.seekChase.phase === 'alarm'
+              ? 'VAULT ALARM TRIPPED — RUN!'
+              : 'SEEK CHASE: FOLLOW CYAN ARROWS TO PIER!'}
+          </div>
+          <div className="text-[11px] sm:text-xs font-mono text-slate-100 mt-0.5 flex items-center justify-center gap-3 tabular-nums">
+            <span className="text-cyan-300 font-bold">Pier Boat: {hud.seekChase.distToEscape}m</span>
+            <span>·</span>
+            <span className="text-rose-300 font-bold">SWAT Chaser: {hud.seekChase.chaserDistance}m</span>
+            <span>·</span>
+            <span className="text-amber-300 font-bold">{hud.seekChase.timeRemaining.toFixed(1)}s</span>
           </div>
         </div>
       )}
@@ -219,6 +242,19 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
+            <button
+              data-testid="ski-resort-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onTeleportSkiResort();
+              }}
+              aria-label="Go to Ski Resort"
+              title="Shuttle to Monte Leonida Ski Resort"
+              className="px-2.5 py-2 rounded border bg-sky-950/90 border-sky-400/70 text-sky-200 hover:bg-sky-800 text-xs font-mono font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Snowflake className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Ski Resort</span>
+            </button>
             <button
               data-testid="phone-toggle"
               onClick={onTogglePhone}

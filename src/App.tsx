@@ -69,6 +69,7 @@ const INITIAL_HUD: HudSnapshot = {
   welcomeSignBanner: null,
   missionPassedInfo: null,
   wastedReason: null,
+  seekChase: null,
   minimapEntities: [],
   minimapPois: [],
 };
@@ -253,6 +254,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onToggleVoice={() => engineRef.current?.toggleVoiceOver()}
           onToggleSkis={() => engineRef.current?.toggleSkis()}
+          onTeleportSkiResort={() => engineRef.current?.teleportToSkiResort()}
           onTogglePause={() => {
             setGunShopOpen(false);
             engineRef.current?.setGameState('paused');

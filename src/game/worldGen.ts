@@ -33,7 +33,7 @@ export const WATER_EDGE_X = 136;
 
 export const STREAM_STEP_METERS = 720;
 
-export const GONDOLA_BASE = { x: -322, z: -156 };
+export const GONDOLA_BASE = { x: -322, z: -150 };
 export const GONDOLA_SUMMIT = { x: -502, z: -278 };
 
 export const WEAPON_CATALOG: Record<Exclude<WeaponId, 'unarmed'>, WeaponSpec> = {
@@ -149,21 +149,21 @@ export function groundHeightAt(x: number, z: number): number {
     h = Math.min(h, CITY_ELEV * (1 - tSouth) + -8.5 * tSouth);
   }
 
-  // Smooth alpine ski mountain cone around (-502, -278)
+  // Smooth alpine ski mountain cone around (-502, -278) with flat 26m Summit plateau & zero slope bleed onto Base/Parkplatz
   const skiDx = x - GONDOLA_SUMMIT.x;
   const skiDz = z - GONDOLA_SUMMIT.z;
-  const skiDist = Math.hypot(skiDx * 0.9, skiDz * 1.05);
-  if (skiDist < 230) {
-    const skiFactor = 1 - smoothstep(22, 230, skiDist);
+  const skiDist = Math.hypot(skiDx * 0.96, skiDz * 1.12);
+  if (skiDist < 215) {
+    const skiFactor = 1 - smoothstep(26, 215, skiDist);
     h = Math.max(h, CITY_ELEV + skiFactor * 64.0);
   }
 
   // Beyond core city into outer foothills / endless corridors:
-  // Flatten along endless highway spines (x=16 North or z=16 West) and streamed town pads (every 720m)
-  const onWestCorridorRoad = x < -310 && Math.abs(z - 16) < 22;
+  // Flatten along endless highway spines (x=16 North or z=16 West) and keep Ski Base Village (-336..94) dead flat
+  const onWestCorridorRoad = x < -336 && Math.abs(z - 16) < 22;
   const onNorthCorridorRoad = z < -245 && Math.abs(x - 16) < 22;
 
-  const westBeyond = x < -310 && x > -720 ? smoothstep(-310, -640, x) : 0;
+  const westBeyond = x < -336 && x > -720 ? smoothstep(-336, -640, x) : 0;
   const coastFade = x > 55 ? 1 - smoothstep(55, 118, x) : 1;
   const northBeyond = z < -245 && z > -720 ? smoothstep(-245, -620, z) * coastFade : 0;
 
@@ -180,8 +180,8 @@ export function groundHeightAt(x: number, z: number): number {
     if (distTownX < 145) townFlatten = Math.min(townFlatten, smoothstep(105, 145, distTownX));
   }
 
-  const westHwyRamp = x < -310 && x >= -620 && Math.abs(z - 16) < 22
-    ? (x < -560 ? (1 - smoothstep(-560, -620, x)) : smoothstep(-310, -540, x)) * 22.0
+  const westHwyRamp = x < -336 && x >= -620 && Math.abs(z - 16) < 22
+    ? (x < -560 ? (1 - smoothstep(-560, -620, x)) : smoothstep(-336, -540, x)) * 22.0
     : 0;
 
   const westPassBlend = smoothstep(9, 26, Math.abs(z - 16));
@@ -405,14 +405,15 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
 
   for (const z of ewRows) {
     const isCross = z === 16;
+    const isSkiRoad = z === -164;
     roads.push({
-      x0: isCross ? -560 : -296,
+      x0: isCross ? -560 : isSkiRoad ? -316 : -296,
       z0: z,
       x1: 82,
       z1: z,
-      width: 12,
-      isMainAvenue: isCross || z === -44 || z === 76,
-      hasDarkSection: z <= -164 || z >= 196,
+      width: isSkiRoad ? 14 : 12,
+      isMainAvenue: isCross || isSkiRoad || z === -44 || z === 76,
+      hasDarkSection: z >= 196,
       isMountainRoad: isCross,
     });
   }
@@ -561,6 +562,34 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
           z: -1.5,
           buildingId: 'bldg-market',
           cooldownSec: 40,
+        },
+      ],
+    },
+    {
+      id: 'bldg-punsch-hut',
+      kind: 'punsch_shop',
+      name: 'Summit Punsch Ski Hut',
+      x: -489,
+      z: -265,
+      groundY: groundHeightAt(-489, -265),
+      width: 9.5,
+      depth: 8.5,
+      height: 4.6,
+      doorFacing: 'south',
+      doorWidth: 4.2,
+      wallColor: '#7c4a26',
+      accentColor: '#f59e0b',
+      wallColliders: buildInteriorWallColliders(-489, -265, 9.5, 8.5, 'south', 4.2),
+      stations: [
+        {
+          id: 'st-punsch-counter',
+          kind: 'punsch_counter',
+          label: 'Press [E] to Drink Hot Alpine Punsch (+50 HP · $15)',
+          x: -489,
+          y: groundHeightAt(-489, -265),
+          z: -266.2,
+          buildingId: 'bldg-punsch-hut',
+          cooldownSec: 3,
         },
       ],
     },
@@ -714,7 +743,10 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     });
   }
 
-  // Dense Pinecrest Forest in Northern & Western foothills & mountain slopes (skipping highway passes!)
+  // Dense Pinecrest Forest in Northern & Western foothills & mountain slopes (skipping highway passes, piste, Parkplatz & Summit!)
+  const pisteDx = GONDOLA_BASE.x - GONDOLA_SUMMIT.x;
+  const pisteDz = GONDOLA_BASE.z - GONDOLA_SUMMIT.z;
+  const pisteLenSq = Math.max(1, pisteDx * pisteDx + pisteDz * pisteDz);
   for (let i = 0; i < 220; i++) {
     const inWestForest = rng() < 0.55;
     const tx = inWestForest ? -620 + rng() * 310 : -520 + rng() * 590;
@@ -722,6 +754,14 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     if (isOnRoad(tx, tz, roads, 7)) continue;
     if (Math.abs(tz - 16) < 16 && tx < -300) continue; // Keep Mount Leonida switchback road clear!
     if (Math.abs(tx - 16) < 16 && tz < -230) continue;
+    if (Math.abs(tx - (GONDOLA_BASE.x + 20)) < 15 && Math.abs(tz - -184) < 13) continue; // Keep Ski Chalet clearing open
+    if (tx >= -320 && tx <= -286 && tz >= -158 && tz <= -126) continue; // Keep Ski Resort Parkplatz open
+    if (Math.hypot(tx - GONDOLA_BASE.x, tz - GONDOLA_BASE.z) < 17) continue; // Keep Gondola Base clearing open
+    if (Math.hypot(tx - GONDOLA_SUMMIT.x, tz - GONDOLA_SUMMIT.z) < 35) continue; // Keep Summit Village clearing open
+    const projT = Math.max(0, Math.min(1, ((tx - GONDOLA_SUMMIT.x) * pisteDx + (tz - GONDOLA_SUMMIT.z) * pisteDz) / pisteLenSq));
+    const pistePx = GONDOLA_SUMMIT.x + pisteDx * projT;
+    const pistePz = GONDOLA_SUMMIT.z + pisteDz * projT;
+    if (Math.hypot(tx - pistePx, tz - pistePz) < 26) continue; // Keep groomed Ski Piste & Slalom gates 100% obstacle-free!
     if (overlapsStructure(tx, tz, 4)) continue;
     const ty = groundHeightAt(tx, tz);
     if (ty < CITY_ELEV - 0.1 || ty > 38) continue;
@@ -762,14 +802,16 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
   const lkwPalette = ['#e2e8f0', '#0284c7', '#b45309', '#0f766e'];
   let vehIdx = 0;
 
-  // Player starter cars right on Ocean Drive near spawn
+  // Player starter cars cleanly parked along curb bays (clear > 4.2m from active traffic lanes!)
   const parkedCars: Array<{ kind: VehicleKind; x: number; z: number; yaw: number; color: string }> = [
-    { kind: 'supercar', x: 79.5, z: 6, yaw: Math.PI, color: '#ec4899' },
-    { kind: 'coupe', x: 79.5, z: -20, yaw: Math.PI, color: '#f59e0b' },
-    { kind: 'suv', x: 19.5, z: 32, yaw: 0, color: '#06b6d4' },
-    { kind: 'police', x: -40.5, z: 24, yaw: 0, color: '#18181b' },
-    { kind: 'truck', x: 65, z: 12, yaw: -Math.PI / 2, color: '#0f766e' },
-    { kind: 'suv', x: -292, z: 12, yaw: -Math.PI / 2, color: '#22c55e' }, // Mountain trail SUV
+    { kind: 'supercar', x: 83.4, z: 6, yaw: Math.PI, color: '#ec4899' },
+    { kind: 'coupe', x: 83.4, z: -20, yaw: Math.PI, color: '#f59e0b' },
+    { kind: 'suv', x: 23.5, z: 32, yaw: 0, color: '#06b6d4' },
+    { kind: 'police', x: -36.5, z: 24, yaw: 0, color: '#18181b' },
+    { kind: 'truck', x: 44, z: -18, yaw: Math.PI / 2, color: '#0f766e' },
+    { kind: 'suv', x: -309.5, z: -138.2, yaw: 0, color: '#22c55e' }, // Ski Resort Parkplatz Bay 1
+    { kind: 'coupe', x: -304.5, z: -138.2, yaw: 0, color: '#38bdf8' }, // Ski Resort Parkplatz Bay 2
+    { kind: 'suv', x: -299.5, z: -138.2, yaw: 0, color: '#e2e8f0' }, // Ski Resort Parkplatz Bay 3
   ];
   for (const pc of parkedCars) {
     vehicles.push({
@@ -807,13 +849,14 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     }
   }
 
-  // LKW Heavy Delivery Trucks driving along shops & out onto the Mountain Highway / North Pinecrest Forest!
+  // LKW Heavy Delivery Trucks driving smoothly in matching lanes along shops & out onto the Mountain Highway / North Pinecrest Forest!
   const lkwSpecs: Array<{ x: number; z: number; axis: 'x' | 'z'; dir: 1 | -1; color: string }> = [
     { x: 52, z: 13.0, axis: 'x', dir: -1, color: lkwPalette[0] },
     { x: -160, z: 19.0, axis: 'x', dir: 1, color: lkwPalette[1] },
     { x: -380, z: 13.0, axis: 'x', dir: -1, color: lkwPalette[2] }, // LKW climbing Mount Leonida highway!
-    { x: 18.8, z: -180, axis: 'z', dir: -1, color: lkwPalette[3] }, // LKW heading out North Forest road
-    { x: 13.2, z: 54, axis: 'z', dir: 1, color: lkwPalette[0] },
+    { x: 13.1, z: -185, axis: 'z', dir: -1, color: lkwPalette[3] }, // LKW heading north in Northbound lane (x=13.1)
+    { x: 18.9, z: 55, axis: 'z', dir: 1, color: lkwPalette[0] },    // LKW heading south in Southbound lane (x=18.9)
+    { x: 73.1, z: -55, axis: 'z', dir: -1, color: lkwPalette[1] },   // LKW cruising northbound along Ocean Blvd!
   ];
   for (const lk of lkwSpecs) {
     vehicles.push({
@@ -957,11 +1000,12 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     });
   }
 
-  // Shop Clerks inside Gun Shop, Bank & Fruit Market
+  // Shop Clerks inside Gun Shop, Bank, Fruit Market & Summit Punsch Ski Hut
   const clerkSpecs: Array<[string, number, number, number, string]> = [
     ['clerk-gun', 50.5, -3, Math.PI / 2, '#991b1b'],
     ['clerk-bank', 53.5, 40, Math.PI, '#1e3a8a'],
     ['clerk-market', 38.8, -1.5, -Math.PI / 2, '#0f766e'],
+    ['clerk-punsch', -489, -268.1, 0, '#b45309'],
   ];
   for (const [cid, cx, cz, cyaw, shirt] of clerkSpecs) {
     pedestrians.push({
@@ -1037,14 +1081,15 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     summitX: GONDOLA_SUMMIT.x,
     summitY: groundHeightAt(GONDOLA_SUMMIT.x, GONDOLA_SUMMIT.z),
     summitZ: GONDOLA_SUMMIT.z,
-    cableLiftHeight: 7.5,
+    cableLiftHeight: 6.0,
   };
 
   const gpsTargets: GpsTarget[] = [
     { id: 'gunshop', name: 'Vice Armory Gun Shop', x: 66, z: -3, district: 'Ocean Drive', kind: 'gunshop' },
     { id: 'bank', name: 'Leonida National Bank', x: 66, z: 35, district: 'Ocean Drive', kind: 'bank' },
     { id: 'market', name: 'Fresh Coast Fruit Market', x: 34, z: 8, district: 'Ocean Drive', kind: 'market' },
-    { id: 'gondola', name: 'Ski Mountain Gondola', x: GONDOLA_BASE.x, z: GONDOLA_BASE.z, district: 'Mount Leonida Ski Peak', kind: 'gondola' },
+    { id: 'gondola', name: 'Alpine Ski Resort & Gondola', x: GONDOLA_BASE.x, z: GONDOLA_BASE.z, district: 'Monte Leonida Ski Resort', kind: 'gondola' },
+    { id: 'punsch', name: 'Summit Punsch Ski Hut', x: -489, z: -265, district: 'Mount Leonida Summit', kind: 'punsch_shop' },
     { id: 'graz', name: 'Graz Town (North Hwy)', x: 16, z: -STREAM_STEP_METERS, district: 'Graz Alpine Town', kind: 'landmark' },
     { id: 'grado', name: 'Grado, Italy (West Autobahn)', x: -STREAM_STEP_METERS, z: 16, district: 'Grado Riviera, Italy', kind: 'landmark' },
     { id: 'pier', name: 'Starfish Boat Pier', x: 146, z: 42, district: 'Vice Beach', kind: 'landmark' },
@@ -1228,6 +1273,10 @@ export function resolveWorldCollision(
       pushOutAABB(wall.x, wall.z, wall.width, wall.depth);
     }
   }
+
+  // Solid bounds for Monte Leonida Ski Chalet & Summit Gingerbread Model House
+  pushOutAABB(GONDOLA_BASE.x + 20, -184, 12.6, 9.4);
+  pushOutAABB(GONDOLA_SUMMIT.x + 10, GONDOLA_SUMMIT.z - 14, 4.4, 3.8);
 
   for (const tree of world.trees) {
     const tr = 0.48 * tree.scale;

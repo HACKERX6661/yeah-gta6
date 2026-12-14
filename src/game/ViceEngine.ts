@@ -21,6 +21,9 @@ import {
   buildHouseGroup,
   buildHumanGroup,
   buildPhysicsPropGroup,
+  buildSeekBarricade,
+  buildSeekGuideArrow,
+  buildSkiResortDetails,
   buildStreetHydrantsAndBenches,
   buildStreetLampGroup,
   buildTrafficSignalGroup,
@@ -30,8 +33,10 @@ import {
 } from './models';
 import {
   computeCrashDamage,
+  computeGondolaPose,
   computePursuitDrive,
   computeWantedStars,
+  getGondolaStationFloorY,
   getPoliceSpawnTargets,
   getTrafficSignalPhase,
   intersectRaySphere,
@@ -256,14 +261,29 @@ export class ViceEngine {
 
   // Mount Leonida Gondola & Alpine Skis
   private gondolaRig!: GondolaRig;
-  private gondolaT = 0.06;
-  private gondolaDir: 1 | -1 = 1;
+  private gondolaLoopPhase = 0.015;
   private ridingGondola = false;
+  private riddenCabinIndex: number | null = null;
+  private gondolaRideTarget: 'base' | 'summit' = 'summit';
   private gondolaStations: InteractiveStation[] = [];
+  private skiJumpRamps: Array<{ x: number; y: number; z: number }> = [];
   private wearingSkis = false;
   private skiVx = 0;
   private skiVz = 0;
   private skiCarveSfxAccum = 0;
+
+  // Bank Robbery Roblox-Doors-Inspired Seek Chase
+  private seekChaseActive = false;
+  private seekChasePhase: 'alarm' | 'running' | 'escaped' = 'alarm';
+  private seekChaseTimer = 0;
+  private seekEscapeTarget = { x: 144, z: 42 };
+  private seekGroup: THREE.Group | null = null;
+  private seekArrows: THREE.Group[] = [];
+  private seekArrowBaseY: number[] = [];
+  private seekBarricades: Array<{ x: number; z: number; yaw: number }> = [];
+  private seekBeaconMesh: THREE.Mesh | null = null;
+  private seekChasers: ActivePedestrian[] = [];
+  private seekTackleCooldown = 0;
 
   private playerRig: HumanRig;
   private playerX: number;
@@ -609,7 +629,7 @@ export class ViceEngine {
     this.scene.add(new THREE.Mesh(new THREE.SphereGeometry(1250, 32, 20), this.skyMat));
 
     const size = WORLD_HALF_SIZE * 2;
-    const segs = 160;
+    const segs = this.isSoftwareGl ? 180 : 288;
     this.terrainGeo = new THREE.PlaneGeometry(size, size, segs, segs);
     this.terrainGeo.rotateX(-Math.PI / 2);
 
@@ -618,6 +638,10 @@ export class ViceEngine {
     this.terrainBaseColors = new Float32Array(pos.count * 3);
     const tmpCol = new THREE.Color();
 
+    const pisteDx = GONDOLA_BASE.x - GONDOLA_SUMMIT.x;
+    const pisteDz = GONDOLA_BASE.z - GONDOLA_SUMMIT.z;
+    const pisteLenSq = Math.max(1, pisteDx * pisteDx + pisteDz * pisteDz);
+
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
       const vz = pos.getZ(i);
@@ -625,9 +649,17 @@ export class ViceEngine {
       pos.setY(i, vy);
 
       const distSkiPeak = Math.hypot(vx - GONDOLA_SUMMIT.x, vz - GONDOLA_SUMMIT.z);
+      const projT = Math.max(0, Math.min(1, ((vx - GONDOLA_SUMMIT.x) * pisteDx + (vz - GONDOLA_SUMMIT.z) * pisteDz) / pisteLenSq));
+      const pistePx = GONDOLA_SUMMIT.x + pisteDx * projT;
+      const pistePz = GONDOLA_SUMMIT.z + pisteDz * projT;
+      const distToPiste = Math.hypot(vx - pistePx, vz - pistePz);
+
       if (vy < 0.25) tmpCol.set('#7a6b4f');
       else if (vy < CITY_ELEV - 0.15 && (vx > 92 || vz > 222)) tmpCol.set('#c4ab7c');
-      else if (distSkiPeak < 195 && vy > CITY_ELEV + 11) {
+      else if (distToPiste < 28 && vy > CITY_ELEV + 0.45) {
+        // Groomed Alpine Snow Piste running cleanly from Summit to Ski Resort Base!
+        tmpCol.set('#f1f5f9');
+      } else if (distSkiPeak < 195 && vy > CITY_ELEV + 11) {
         // Permanent snow-capped Mount Leonida Ski Slope!
         const snowMix = Math.min(1, Math.max(0, (vy - (CITY_ELEV + 11)) / 22));
         tmpCol.set('#475569').lerp(new THREE.Color('#eef6ff'), snowMix);
@@ -697,7 +729,7 @@ export class ViceEngine {
         metalness: 0.02,
       });
 
-      const segCount = r.isMountainRoad ? 48 : 12;
+      const segCount = r.isMountainRoad ? 128 : 12;
       const roadGeo = new THREE.PlaneGeometry(r.width, len, 2, segCount);
       roadGeo.rotateX(-Math.PI / 2);
       if (Math.abs(dx) > Math.abs(dz)) roadGeo.rotateY(Math.PI / 2);
@@ -826,18 +858,21 @@ export class ViceEngine {
       this.signalRigs.push(rig);
     }
 
-    // Mount Leonida Ski Mountain Cable Gondola + Base & Summit Ski Stations
+    // Mount Leonida Ski Mountain Cable Gondola + Full Ski Resort Village & Slalom Run
     const gon = this.world.gondola;
     this.gondolaRig = buildGondolaSystem(gon, groundHeightAt);
     this.homeCityGroup.add(this.gondolaRig.group);
+    const skiExtras = buildSkiResortDetails(gon, groundHeightAt);
+    this.homeCityGroup.add(skiExtras.group);
+    this.skiJumpRamps = skiExtras.jumpRamps;
     this.gondolaStations = [
       {
         id: 'st-gondola-base',
         kind: 'gondola_board',
-        label: 'Press [E] to Ride Gondola UP to Ski Summit',
-        x: gon.baseX,
-        y: gon.baseY,
-        z: gon.baseZ + 4.5,
+        label: 'Press [E] or [F] to Enter Gondola Cabin (UP)',
+        x: gon.baseX + 3.2,
+        y: gon.baseY + 2.0,
+        z: gon.baseZ,
         buildingId: 'gondola-base',
         cooldownSec: 0,
       },
@@ -845,19 +880,19 @@ export class ViceEngine {
         id: 'st-ski-rack-base',
         kind: 'ski_rack',
         label: 'Press [E] / [K] to Put On / Remove Alpine Skis',
-        x: gon.baseX + 5.2,
+        x: gon.baseX + 12.2,
         y: gon.baseY,
-        z: gon.baseZ + 3.2,
+        z: gon.baseZ + 3.8,
         buildingId: 'gondola-base',
         cooldownSec: 0,
       },
       {
         id: 'st-gondola-summit',
         kind: 'gondola_board',
-        label: 'Press [E] to Ride Gondola DOWN to Base',
-        x: gon.summitX,
-        y: gon.summitY,
-        z: gon.summitZ + 4.5,
+        label: 'Press [E] or [F] to Enter Gondola Cabin (DOWN)',
+        x: gon.summitX + 3.2,
+        y: gon.summitY + 2.0,
+        z: gon.summitZ,
         buildingId: 'gondola-summit',
         cooldownSec: 0,
       },
@@ -865,9 +900,9 @@ export class ViceEngine {
         id: 'st-ski-rack-summit',
         kind: 'ski_rack',
         label: 'Press [E] / [K] to Equip Skis & Carve Down!',
-        x: gon.summitX + 5.2,
+        x: gon.summitX + 12.2,
         y: gon.summitY,
-        z: gon.summitZ + 3.2,
+        z: gon.summitZ + 3.8,
         buildingId: 'gondola-summit',
         cooldownSec: 0,
       },
@@ -1202,6 +1237,8 @@ export class ViceEngine {
     const cz = 18 + Math.sin(angle) * 44;
     this.camera.position.set(cx, 15.5, cz);
     this.camera.lookAt(58, 5.2, 8);
+    this.gondolaLoopPhase = (this.gondolaLoopPhase + dt * 0.032) % 1;
+    this.gondolaRig.updateLoop(this.gondolaLoopPhase);
     this.updateTrafficAndBoats(dt);
   }
 
@@ -1447,32 +1484,43 @@ export class ViceEngine {
       (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
     const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
-    // Animate Mount Leonida Gondola cabin smoothly
-    if (this.ridingGondola) {
-      this.gondolaT += this.gondolaDir * dt * 0.095;
-      if (this.gondolaT >= 1 || this.gondolaT <= 0) {
-        this.gondolaT = Math.max(0, Math.min(1, this.gondolaT));
-        this.ridingGondola = false;
-        const atSummit = this.gondolaT > 0.5;
-        const dest = atSummit ? GONDOLA_SUMMIT : GONDOLA_BASE;
-        this.playerX = dest.x;
-        this.playerZ = dest.z + 5.8;
-        this.playerY = groundHeightAt(this.playerX, this.playerZ);
-        this.setBanner(atSummit ? 'Arrived at Mount Leonida Ski Summit! Press [K] for Skis' : 'Arrived at Alpine Base Station');
-        this.audio.speak(atSummit ? 'Arrived at Ski Summit. Press K to put on skis.' : 'Arrived at Alpine Base Station', { priority: 'high' });
-      }
-      this.gondolaRig.setCabinT(this.gondolaT);
-      if (this.ridingGondola) {
-        this.playerX = this.gondolaRig.cabinGroup.position.x;
-        this.playerY = this.gondolaRig.cabinGroup.position.y - 3.9;
-        this.playerZ = this.gondolaRig.cabinGroup.position.z;
+    // Continuously circulate all 4 panoramic Gondola cabins between Alpine Base & Ski Summit!
+    this.gondolaLoopPhase = (this.gondolaLoopPhase + dt * 0.032) % 1;
+    this.gondolaRig.updateLoop(this.gondolaLoopPhase);
+
+    if (this.ridingGondola && this.riddenCabinIndex !== null) {
+      const gon = this.world.gondola;
+      const basePt = { x: gon.baseX, y: gon.baseY, z: gon.baseZ };
+      const summitPt = { x: gon.summitX, y: gon.summitY, z: gon.summitZ };
+      const pose = computeGondolaPose({
+        loopPhase: this.gondolaLoopPhase,
+        cabinIndex: this.riddenCabinIndex,
+        totalCabins: this.gondolaRig.cabins.length,
+        base: basePt,
+        summit: summitPt,
+        liftHeight: gon.cableLiftHeight,
+      });
+
+      const arrivedTarget =
+        (this.gondolaRideTarget === 'summit' && pose.t >= 0.965) ||
+        (this.gondolaRideTarget === 'base' && pose.t <= 0.035);
+
+      if (arrivedTarget) {
+        this.exitGondola(this.gondolaRideTarget);
+      } else {
+        this.playerX = pose.x;
+        this.playerY = pose.y - 3.62;
+        this.playerZ = pose.z;
+        this.playerYaw = pose.yaw;
+        this.playerRig.group.visible = true;
         this.playerRig.group.position.set(this.playerX, this.playerY, this.playerZ);
+        this.playerRig.group.rotation.set(0, this.playerYaw, 0);
+        this.playerRig.bodyPivot.rotation.set(0, 0, 0);
+        this.playerRig.leftLeg.rotation.x = -1.1;
+        this.playerRig.rightLeg.rotation.x = -1.1;
+        this.playerRig.leftArm.rotation.x = -0.35;
+        this.playerRig.rightArm.rotation.x = -0.35;
       }
-    } else {
-      // Gentle scenic patrol cycle for gondola when idle
-      const idleTarget = this.gondolaT < 0.5 ? 0.06 : 0.94;
-      this.gondolaT += (idleTarget - this.gondolaT) * Math.min(1, dt * 0.8);
-      this.gondolaRig.setCabinT(this.gondolaT);
     }
 
     if (this.activeVehicle) {
@@ -1487,12 +1535,18 @@ export class ViceEngine {
     this.updatePedestrians(dt);
     this.updatePickups();
     this.updateWantedResponse(dt);
+    this.updateSeekChase(dt);
     this.updateCameraFollow();
 
     const bankRig = this.buildingRigs.get('bldg-bank');
     if (bankRig?.vaultDoor) {
       const targetRot = this.bankVaultOpen ? -1.65 : 0;
       bankRig.vaultDoor.rotation.y += (targetRot - bankRig.vaultDoor.rotation.y) * Math.min(1, dt * 4);
+    }
+    if (bankRig?.alarmMat) {
+      bankRig.alarmMat.emissiveIntensity = this.seekChaseActive
+        ? 1.45 + Math.sin(this.elapsed * 20) * 1.25
+        : 0.35;
     }
 
     const distOcean = Math.max(0, 136 - (this.activeVehicle ? this.activeVehicle.x : this.playerX));
@@ -1542,10 +1596,28 @@ export class ViceEngine {
         this.playerVy = 8.2;
         this.onGround = false;
       }
-      const floorY = onPier ? 2.02 : groundHeightAt(this.playerX, this.playerZ);
+      if (this.onGround && nextSki.speed > 6.5) {
+        for (const ramp of this.skiJumpRamps) {
+          if (Math.hypot(this.playerX - ramp.x, this.playerZ - ramp.z) < 4.5) {
+            this.playerVy = 11.8;
+            this.onGround = false;
+            this.setBanner('AIRBORNE SKI JUMP!');
+            break;
+          }
+        }
+      }
+      const gon = this.world.gondola;
+      const deckCheck = getGondolaStationFloorY(
+        this.playerX,
+        this.playerZ,
+        { x: gon.baseX, y: gon.baseY, z: gon.baseZ },
+        { x: gon.summitX, y: gon.summitY, z: gon.summitZ },
+      );
+      const floorY = onPier ? 2.02 : deckCheck.onDeck ? deckCheck.floorY : groundHeightAt(this.playerX, this.playerZ);
+      const wasOnGround = this.onGround;
       this.playerVy -= 20 * dt;
       this.playerY += this.playerVy * dt;
-      if (this.playerY <= floorY) {
+      if (this.playerY <= floorY || (wasOnGround && !this.keys.has('Space') && this.playerVy <= 0 && this.playerY - floorY < 0.55)) {
         this.playerY = floorY;
         this.playerVy = 0;
         this.onGround = true;
@@ -1628,10 +1700,18 @@ export class ViceEngine {
       this.playerVy = 0;
       this.onGround = true;
     } else {
-      const floorY = onPier ? 2.02 : groundHeightAt(this.playerX, this.playerZ);
+      const gon = this.world.gondola;
+      const deckCheck = getGondolaStationFloorY(
+        this.playerX,
+        this.playerZ,
+        { x: gon.baseX, y: gon.baseY, z: gon.baseZ },
+        { x: gon.summitX, y: gon.summitY, z: gon.summitZ },
+      );
+      const floorY = onPier ? 2.02 : deckCheck.onDeck ? deckCheck.floorY : groundHeightAt(this.playerX, this.playerZ);
+      const wasOnGround = this.onGround;
       this.playerVy -= 21 * dt;
       this.playerY += this.playerVy * dt;
-      if (this.playerY <= floorY) {
+      if (this.playerY <= floorY || (wasOnGround && !this.keys.has('Space') && this.playerVy <= 0 && this.playerY - floorY < 0.48)) {
         this.playerY = floorY;
         this.playerVy = 0;
         this.onGround = true;
@@ -1841,13 +1921,14 @@ export class ViceEngine {
           crosswalkPeds,
         });
 
-        // Also brake if another vehicle is stopped directly ahead in the same lane!
+        // Brake only for vehicles ahead in the same lane/direction (never cross-traffic or curb-parked cars)
         let carAhead = false;
         for (const other of this.vehicles) {
-          if (other === v || other.kind === 'boat') continue;
-          const along = ((axis === 'z' ? other.z - v.z : other.x - v.x)) * dir;
+          if (other === v || other.kind === 'boat' || other.exploded) continue;
+          if (other.isTraffic && (other.laneAxis !== axis || other.laneDir !== dir)) continue;
+          const along = (axis === 'z' ? other.z - v.z : other.x - v.x) * dir;
           const perp = Math.abs(axis === 'z' ? other.x - v.x : other.z - v.z);
-          if (along > 3.5 && along < 12.0 && perp < 2.8) {
+          if (along > 3.5 && along < 12.0 && perp < 2.2) {
             carAhead = true;
             break;
           }
@@ -2091,6 +2172,8 @@ export class ViceEngine {
       }
       p.rig.bodyPivot.rotation.set(0, 0, 0);
 
+      if (this.seekChasers.includes(p)) continue;
+
       if (p.role === 'swat' || p.role === 'police' || (p.role === 'gang' && p.hostile)) {
         const dx = this.playerX - p.x;
         const dz = this.playerZ - p.z;
@@ -2328,6 +2411,7 @@ export class ViceEngine {
   }
 
   public respawnAfterWasted(): void {
+    this.cleanupSeekChase();
     this.health = 100;
     this.armor = 25;
     this.stamina = 100;
@@ -2350,15 +2434,27 @@ export class ViceEngine {
 
   private updateCameraFollow(): void {
     const focusX = this.activeVehicle ? this.activeVehicle.x : this.playerX;
-    const focusY = (this.activeVehicle ? this.activeVehicle.y : this.playerY) + (this.activeVehicle ? 1.8 : 1.55);
+    const focusY =
+      (this.activeVehicle ? this.activeVehicle.y : this.playerY) +
+      (this.activeVehicle ? 1.8 : this.ridingGondola ? 1.2 : 1.55);
     const focusZ = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
 
-    const dist = this.activeVehicle ? Math.max(8.8, this.camDist + 2.2) : this.camDist;
+    const dist = this.activeVehicle
+      ? Math.max(8.8, this.camDist + 2.2)
+      : this.ridingGondola
+        ? Math.max(7.2, this.camDist)
+        : this.camDist;
     const horiz = Math.cos(this.camPitch) * dist;
     const shake = this.cameraTrauma * this.cameraTrauma * 0.55;
     const camX = focusX + Math.sin(this.camYaw) * horiz + (Math.random() - 0.5) * shake;
     const camZ = focusZ + Math.cos(this.camYaw) * horiz + (Math.random() - 0.5) * shake;
-    const camY = Math.max(groundHeightAt(camX, camZ) + 1.2, focusY + Math.sin(this.camPitch) * dist) + (Math.random() - 0.5) * shake;
+    let maxSightGround = groundHeightAt(camX, camZ);
+    for (const frac of [0.35, 0.65, 0.85]) {
+      const sx = focusX + (camX - focusX) * frac;
+      const sz = focusZ + (camZ - focusZ) * frac;
+      maxSightGround = Math.max(maxSightGround, groundHeightAt(sx, sz));
+    }
+    const camY = Math.max(maxSightGround + 2.2, focusY + Math.sin(this.camPitch) * dist) + (Math.random() - 0.5) * shake;
 
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(focusX, focusY + 0.35, focusZ);
@@ -2900,7 +2996,20 @@ export class ViceEngine {
   }
 
   private findNearestStation(): InteractiveStation | null {
-    if (this.activeVehicle || this.ridingGondola) return null;
+    if (this.activeVehicle) return null;
+    if (this.ridingGondola) {
+      return {
+        id: 'st-gondola-exit',
+        kind: 'gondola_exit',
+        label: 'Riding Gondola Cabin · Press [E] or [F] to Exit',
+        x: this.playerX,
+        y: this.playerY,
+        z: this.playerZ,
+        buildingId: 'gondola-cabin',
+        cooldownSec: 0,
+      };
+    }
+
     let best: InteractiveStation | null = null;
     let bestDist = 4.6;
     const allBuildings = [...this.world.buildings];
@@ -2918,9 +3027,30 @@ export class ViceEngine {
         }
       }
     }
+
+    // Check directly near any moving Gondola cabin first!
+    for (let i = 0; i < this.gondolaRig.cabins.length; i++) {
+      const cabPos = this.gondolaRig.cabins[i].group.position;
+      const d = Math.hypot(cabPos.x - this.playerX, cabPos.z - this.playerZ);
+      const dy = Math.abs((cabPos.y - 3.6) - this.playerY);
+      if (d < 6.8 && dy < 4.5 && d < bestDist + 2.5) {
+        bestDist = d;
+        best = {
+          id: `st-gondola-cabin-${i}`,
+          kind: 'gondola_board',
+          label: 'Press [E] or [F] to Enter Gondola Cabin',
+          x: cabPos.x,
+          y: cabPos.y - 3.6,
+          z: cabPos.z,
+          buildingId: 'gondola-cabin',
+          cooldownSec: 0,
+        };
+      }
+    }
+
     for (const st of this.gondolaStations) {
       const d = Math.hypot(st.x - this.playerX, st.z - this.playerZ);
-      if (d < 6.4 && d < bestDist + 2.0) {
+      if (d < 8.5 && d < bestDist + 4.0) {
         bestDist = d;
         best = st;
       }
@@ -2933,16 +3063,131 @@ export class ViceEngine {
     if (station) this.interactWithStation(station);
   }
 
+  private boardGondolaCabin(preferStation?: 'base' | 'summit'): void {
+    if (this.activeVehicle || this.ridingGondola) return;
+    if (this.wearingSkis) {
+      this.wearingSkis = false;
+      this.playerRig.setSkis?.(false);
+    }
+    const gon = this.world.gondola;
+    const basePt = { x: gon.baseX, y: gon.baseY, z: gon.baseZ };
+    const summitPt = { x: gon.summitX, y: gon.summitY, z: gon.summitZ };
+    const total = this.gondolaRig.cabins.length;
+
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < total; i++) {
+      const p = computeGondolaPose({
+        loopPhase: this.gondolaLoopPhase,
+        cabinIndex: i,
+        totalCabins: total,
+        base: basePt,
+        summit: summitPt,
+        liftHeight: gon.cableLiftHeight,
+      });
+      const d = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+
+    // If boarding from a station platform while nearest cabin is slightly away, phase-align cleanly to dock
+    if (bestDist > 11 && preferStation) {
+      const targetU = preferStation === 'base' ? 0.015 : 0.515;
+      this.gondolaLoopPhase = ((targetU - bestIdx / total) % 1 + 1) % 1;
+      this.gondolaRig.updateLoop(this.gondolaLoopPhase);
+    }
+
+    const chosenPose = computeGondolaPose({
+      loopPhase: this.gondolaLoopPhase,
+      cabinIndex: bestIdx,
+      totalCabins: total,
+      base: basePt,
+      summit: summitPt,
+      liftHeight: gon.cableLiftHeight,
+    });
+
+    this.riddenCabinIndex = bestIdx;
+    this.ridingGondola = true;
+    this.isSwimming = false;
+    this.gondolaRideTarget = preferStation
+      ? preferStation === 'base'
+        ? 'summit'
+        : 'base'
+      : chosenPose.goingUp
+        ? 'summit'
+        : 'base';
+    this.setBanner(
+      this.gondolaRideTarget === 'summit'
+        ? 'Entered Gondola Cabin UP to Ski Summit · [E]/[F] Exit'
+        : 'Entered Gondola Cabin DOWN to Alpine Base · [E]/[F] Exit',
+    );
+    this.audio.playClick();
+    this.audio.speak(
+      this.gondolaRideTarget === 'summit'
+        ? 'Entered gondola cabin going up to the ski summit'
+        : 'Entered gondola cabin going down to base',
+      { priority: 'high' },
+    );
+    this.emitHud();
+  }
+
+  private exitGondola(arrivedStation?: 'base' | 'summit'): void {
+    if (!this.ridingGondola) return;
+    const gon = this.world.gondola;
+    const basePt = { x: gon.baseX, y: gon.baseY, z: gon.baseZ };
+    const summitPt = { x: gon.summitX, y: gon.summitY, z: gon.summitZ };
+    const pose =
+      this.riddenCabinIndex !== null
+        ? computeGondolaPose({
+            loopPhase: this.gondolaLoopPhase,
+            cabinIndex: this.riddenCabinIndex,
+            totalCabins: this.gondolaRig.cabins.length,
+            base: basePt,
+            summit: summitPt,
+            liftHeight: gon.cableLiftHeight,
+          })
+        : null;
+
+    this.ridingGondola = false;
+    this.riddenCabinIndex = null;
+
+    const atStation = arrivedStation ?? pose?.inStation ?? null;
+    if (atStation === 'summit') {
+      this.playerX = gon.summitX + 3.6;
+      this.playerZ = gon.summitZ;
+      this.playerY = gon.summitY + 2.05;
+      this.setBanner('Arrived at Mount Leonida Ski Summit! Press [K] for Skis');
+      this.audio.speak('Arrived at Ski Summit. Press K to put on skis.', { priority: 'high' });
+    } else if (atStation === 'base') {
+      this.playerX = gon.baseX + 3.6;
+      this.playerZ = gon.baseZ;
+      this.playerY = gon.baseY + 2.05;
+      this.setBanner('Stepped off at Alpine Base Station');
+      this.audio.speak('Stepped off at Alpine Base Station', { priority: 'normal' });
+    } else {
+      this.playerY = groundHeightAt(this.playerX, this.playerZ);
+      this.setBanner('Jumped from Gondola onto Mount Leonida Slope!');
+    }
+    this.playerVy = 0;
+    this.onGround = true;
+    this.playerRig.bodyPivot.rotation.set(0, 0, 0);
+    this.playerRig.leftLeg.rotation.x = 0;
+    this.playerRig.rightLeg.rotation.x = 0;
+    this.audio.playClick();
+    this.emitHud();
+  }
+
   public interactWithStation(st: InteractiveStation): void {
     this.audio.init();
+    if (st.kind === 'gondola_exit') {
+      this.exitGondola();
+      return;
+    }
     if (st.kind === 'gondola_board') {
-      const isAtBase = st.id.includes('base');
-      this.gondolaDir = isAtBase ? 1 : -1;
-      this.gondolaT = isAtBase ? 0.02 : 0.98;
-      this.ridingGondola = true;
-      this.setBanner(isAtBase ? 'Boarding Alpine Gondola UP to Ski Summit...' : 'Riding Gondola DOWN to Alpine Base...');
-      this.audio.speak(isAtBase ? 'Boarding gondola up to the ski summit' : 'Riding gondola down to base', { priority: 'high' });
-      this.emitHud();
+      const prefer = st.id.includes('base') ? 'base' : st.id.includes('summit') ? 'summit' : undefined;
+      this.boardGondolaCabin(prefer);
       return;
     }
     if (st.kind === 'ski_rack') {
@@ -2970,8 +3215,11 @@ export class ViceEngine {
       this.addWantedHeat(70);
       this.audio.playAlarm();
       this.audio.playCash();
-      this.setBanner('BANK VAULT CRACKED! +$45,000 · 4★ SWAT DEPLOYED!');
-      this.audio.speak('Bank vault cracked! Forty-five thousand dollars! Police SWAT responding!', { priority: 'high' });
+      this.startSeekChase();
+      this.setBanner('VAULT CRACKED! +$45,000 · SEEK CHASE ACTIVE — RUN TO PIER!');
+      this.audio.speak('Vault cracked! Run! Follow the glowing cyan arrows to Starfish Pier boat before SWAT catches you!', {
+        priority: 'high',
+      });
       if (this.activeQuest?.goalType === 'rob_bank_vault') this.advanceQuest(1);
     } else if (st.kind === 'market_fruit') {
       if (this.money >= 25) {
@@ -2981,6 +3229,18 @@ export class ViceEngine {
         this.audio.playCash();
         this.setBanner('Fresh Coastal Fruit Eaten! +40 HP');
         this.audio.speak('Fresh fruit eaten. Health restored.', { priority: 'normal' });
+      }
+    } else if (st.kind === 'punsch_counter') {
+      if (this.money >= 15) {
+        this.stationCooldowns.set(st.id, st.cooldownSec || 3);
+        this.money -= 15;
+        this.health = Math.min(100, this.health + 50);
+        this.stamina = 100;
+        this.audio.playCash();
+        this.setBanner('Hot Alpine Punsch! +50 HP · +100% Stamina');
+        this.audio.speak('Warm alpine punsch enjoyed. Health and stamina restored.', { priority: 'normal' });
+      } else {
+        this.setBanner('Need $15 for Hot Alpine Punsch');
       }
     } else if (st.kind === 'market_register') {
       this.stationCooldowns.set(st.id, st.cooldownSec || 40);
@@ -3045,6 +3305,246 @@ export class ViceEngine {
     this.setBanner(this.wearingSkis ? 'Alpine Carving Skis Equipped! Shred downhill' : 'Skis Removed');
     this.audio.speak(this.wearingSkis ? 'Alpine skis equipped' : 'Skis removed', { priority: 'normal' });
     this.emitHud();
+  }
+
+  public teleportToSkiResort(): void {
+    this.audio.init();
+    this.activeVehicle = null;
+    this.ridingGondola = false;
+    this.isSwimming = false;
+    this.playerX = -282;
+    this.playerZ = -164;
+    this.playerY = groundHeightAt(this.playerX, this.playerZ);
+    this.playerVy = 0;
+    this.onGround = true;
+    this.playerYaw = Math.atan2(GONDOLA_BASE.x - this.playerX, GONDOLA_BASE.z - this.playerZ);
+    this.camYaw = this.playerYaw + Math.PI;
+    this.camPitch = 0.18;
+    this.playerRig.group.visible = true;
+    this.playerRig.group.position.set(this.playerX, this.playerY, this.playerZ);
+    this.playerRig.group.rotation.y = this.playerYaw;
+    this.activeGps = this.world.gpsTargets.find((t) => t.id === 'gondola') ?? this.activeGps;
+    this.setBanner('Monte Leonida Ski Resort! Press [K] for Skis or [E] for Gondola');
+    this.audio.speak('Welcome to Monte Leonida Ski Resort. Press K to equip skis or E to ride the gondola.', { priority: 'high' });
+    this.emitHud();
+  }
+
+  private startSeekChase(): void {
+    this.cleanupSeekChase();
+    this.seekChaseActive = true;
+    this.seekChasePhase = 'alarm';
+    this.seekChaseTimer = 42.0;
+    this.seekTackleCooldown = 0.6;
+    this.cameraTrauma = 0.72;
+
+    const group = new THREE.Group();
+    this.seekGroup = group;
+    this.scene.add(group);
+
+    const waypoints: Array<[number, number]> = [
+      [66, 35],
+      [76, 37],
+      [90, 42],
+      [106, 42],
+      [124, 42],
+      [138, 42],
+    ];
+    for (let i = 0; i < waypoints.length; i++) {
+      const [wx, wz] = waypoints[i];
+      const [nx, nz] = i < waypoints.length - 1 ? waypoints[i + 1] : [this.seekEscapeTarget.x, this.seekEscapeTarget.z];
+      const yaw = Math.atan2(nx - wx, nz - wz);
+      const wy = wx > 94 ? 2.02 : groundHeightAt(wx, wz);
+      const arrow = buildSeekGuideArrow(wx, wy, wz, yaw);
+      group.add(arrow);
+      this.seekArrows.push(arrow);
+      this.seekArrowBaseY.push(wy);
+    }
+
+    const barricadeSpots: Array<[number, number, number]> = [
+      [76, 37, Math.PI / 2],
+      [94, 42, Math.PI / 2],
+      [114, 42, Math.PI / 2],
+      [130, 42, Math.PI / 2],
+    ];
+    for (const [bx, bz, byaw] of barricadeSpots) {
+      const by = bx > 94 ? 2.02 : groundHeightAt(bx, bz);
+      group.add(buildSeekBarricade(bx, by, bz, byaw));
+      this.seekBarricades.push({ x: bx, z: bz, yaw: byaw });
+    }
+
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: '#22d3ee',
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+    });
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 6.5, 18, 1, true), beaconMat);
+    beacon.position.set(this.seekEscapeTarget.x, 5.1, this.seekEscapeTarget.z);
+    group.add(beacon);
+    this.seekBeaconMesh = beacon;
+
+    const chaserSpawns: Array<[number, number]> = [
+      [48, 32],
+      [48, 38],
+      [52, 29],
+    ];
+    for (let idx = 0; idx < chaserSpawns.length; idx++) {
+      const [cx, cz] = chaserSpawns[idx];
+      const cy = groundHeightAt(cx, cz);
+      const rig = buildHumanGroup({
+        role: 'swat',
+        isSeekChaser: true,
+        shirtColor: '#111827',
+        pantsColor: '#0f172a',
+        skinTone: '#e0ac84',
+        hairColor: '#18181b',
+        hasHat: true,
+      });
+      rig.group.position.set(cx, cy, cz);
+      this.scene.add(rig.group);
+      const chaser: ActivePedestrian = {
+        id: `seek-swat-${Date.now()}-${idx}`,
+        role: 'swat',
+        rig,
+        x: cx,
+        y: cy,
+        z: cz,
+        vx: 0,
+        vz: 0,
+        yaw: Math.PI / 2,
+        speed: 10.4,
+        walkPhase: idx * 1.4,
+        originX: cx,
+        originZ: cz,
+        patrolAxis: 'x',
+        hp: 150,
+        knockdownTimer: 0,
+        staggerTimer: 0,
+        hostile: true,
+        fireCooldown: 0.9,
+        droppedLoot: false,
+      };
+      this.pedestrians.push(chaser);
+      this.seekChasers.push(chaser);
+    }
+
+    this.activeGps = this.world.gpsTargets.find((t) => t.id === 'pier') ?? this.activeGps;
+  }
+
+  private updateSeekChase(dt: number): void {
+    if (!this.seekChaseActive) return;
+
+    this.seekChaseTimer -= dt;
+    this.seekChasePhase = this.seekChaseTimer > 40.4 ? 'alarm' : 'running';
+    this.seekTackleCooldown = Math.max(0, this.seekTackleCooldown - dt);
+
+    for (let i = 0; i < this.seekArrows.length; i++) {
+      this.seekArrows[i].position.y = this.seekArrowBaseY[i] + 1.65 + Math.sin(this.elapsed * 6.5 + i * 0.7) * 0.28;
+    }
+    if (this.seekBeaconMesh) {
+      this.seekBeaconMesh.rotation.y += dt * 2.2;
+      const pulse = 0.92 + Math.sin(this.elapsed * 5.0) * 0.1;
+      this.seekBeaconMesh.scale.set(pulse, 1, pulse);
+    }
+
+    const px = this.activeVehicle ? this.activeVehicle.x : this.playerX;
+    const pz = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
+
+    // Barricade hurdle collision when running on foot without jumping!
+    if (!this.activeVehicle && !this.isSwimming && this.staggerTimer <= 0) {
+      const floorY = px > 94 ? 2.02 : groundHeightAt(px, pz);
+      if (this.playerY < floorY + 0.65) {
+        for (const bar of this.seekBarricades) {
+          if (Math.abs(px - bar.x) < 0.75 && Math.abs(pz - bar.z) < 2.2) {
+            this.staggerTimer = 0.28;
+            this.playerX -= Math.sign(px - bar.x || 1) * 0.55;
+            this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.35);
+            this.setBanner('Jump [Space] over Police Barricades!');
+            break;
+          }
+        }
+      }
+    }
+
+    // Crimson-visored Seek SWAT chasers sprint relentlessly behind the player!
+    const colWorld = this.getActiveCollisionWorld();
+    for (const ch of this.seekChasers) {
+      if (ch.hp <= 0 || ch.knockdownTimer > 0 || ch.staggerTimer > 0) continue;
+      const dx = px - ch.x;
+      const dz = pz - ch.z;
+      const dist = Math.hypot(dx, dz);
+      ch.yaw = Math.atan2(dx, dz);
+      if (dist > 1.5) {
+        const step = 10.3 * dt;
+        const res = resolveWorldCollision(
+          ch.x + Math.sin(ch.yaw) * step,
+          ch.z + Math.cos(ch.yaw) * step,
+          0.45,
+          colWorld,
+          false,
+          false,
+        );
+        ch.x = res.x;
+        ch.z = res.z;
+        ch.y = ch.x > 94 ? 2.02 : groundHeightAt(ch.x, ch.z);
+        ch.walkPhase += dt * 15;
+        ch.rig.group.position.set(ch.x, ch.y, ch.z);
+        ch.rig.group.rotation.set(0, ch.yaw, 0);
+        const swing = Math.sin(ch.walkPhase) * 0.78;
+        ch.rig.leftLeg.rotation.x = swing;
+        ch.rig.rightLeg.rotation.x = -swing;
+        ch.rig.leftArm.rotation.x = -swing * 0.85;
+      }
+
+      if (dist < 2.35 && this.seekTackleCooldown <= 0) {
+        this.seekTackleCooldown = 1.6;
+        this.staggerTimer = 0.35;
+        this.cameraTrauma = 0.7;
+        this.audio.playCrash(0.55);
+        this.damagePlayer(22, 'Tackled by VCPD Seek Squad');
+      }
+    }
+
+    const distToEscape = Math.hypot(px - this.seekEscapeTarget.x, pz - this.seekEscapeTarget.z);
+    if (distToEscape < 6.8) {
+      this.seekChasePhase = 'escaped';
+      this.cleanupSeekChase();
+      this.money += 15000;
+      this.wantedHeat = Math.max(0, this.wantedHeat - 35);
+      this.wantedStars = computeWantedStars(this.wantedHeat);
+      this.missionPassedInfo = { title: 'BANK SEEK ESCAPE', reward: 15000 };
+      this.missionPassedTimer = 5.0;
+      this.setBanner('ESCAPED SEEK PURSUIT! +$15,000 Getaway Bonus!');
+      this.audio.playCash();
+      this.audio.speak('Extraction complete! Fifteen thousand dollar getaway bonus.', { priority: 'high' });
+      this.emitHud();
+    } else if (this.seekChaseTimer <= 0) {
+      this.cleanupSeekChase();
+      this.setBanner('SEEK CONTAINMENT LOCKDOWN! SWAT Surrounding Pier!');
+      this.audio.speak('Lockdown active. Evade SWAT perimeter.', { priority: 'high' });
+      this.emitHud();
+    }
+  }
+
+  private cleanupSeekChase(): void {
+    this.seekChaseActive = false;
+    if (this.seekGroup) {
+      this.scene.remove(this.seekGroup);
+      this.seekGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+          else mesh.material.dispose();
+        }
+      });
+      this.seekGroup = null;
+    }
+    this.seekArrows = [];
+    this.seekArrowBaseY = [];
+    this.seekBarricades = [];
+    this.seekBeaconMesh = null;
+    this.seekChasers = [];
   }
 
   public toggleVoiceOver(): void {
@@ -3119,6 +3619,10 @@ export class ViceEngine {
   }
 
   public toggleVehicleBoarding(): void {
+    if (this.ridingGondola) {
+      this.exitGondola();
+      return;
+    }
     if (this.activeVehicle) {
       const v = this.activeVehicle;
       const speed = Math.abs(v.speed);
@@ -3143,6 +3647,13 @@ export class ViceEngine {
       this.playerRig.group.visible = true;
       this.audio.playClick();
       this.emitHud();
+      return;
+    }
+
+    const nearStation = this.findNearestStation();
+    if (nearStation?.kind === 'gondola_board') {
+      const prefer = nearStation.id.includes('base') ? 'base' : nearStation.id.includes('summit') ? 'summit' : undefined;
+      this.boardGondolaCabin(prefer);
       return;
     }
 
@@ -3240,6 +3751,9 @@ export class ViceEngine {
       if (wasTitle) {
         this.audio.speak('Welcome to Vice Coast. Ready to roll.', { priority: 'normal' });
       }
+    } else if (state === 'title') {
+      this.cleanupSeekChase();
+      this.audio.setPaused(true);
     } else if (state === 'paused' || state === 'wasted') {
       this.audio.setPaused(true);
     }
@@ -3362,6 +3876,7 @@ export class ViceEngine {
     if (!data.player) return false;
     this.activeVehicle = null;
     this.ridingGondola = false;
+    this.riddenCabinIndex = null;
     this.playerX = Number(data.player.x ?? this.world.playerSpawn.x);
     this.playerY = Number(data.player.y ?? this.world.playerSpawn.y);
     this.playerZ = Number(data.player.z ?? this.world.playerSpawn.z);
@@ -3459,10 +3974,10 @@ export class ViceEngine {
       entities.push({ x: this.heliX, z: this.heliZ, kind: 'heli' });
     }
 
-    // Minimap Emoji POIs (Bank 🏦, Gun Shop 🔫, Market 🍎, Gondola ⛷️, Streamed Towns 🏙️)
+    // Minimap Emoji POIs (Bank 🏦, Gun Shop 🔫, Market 🍎, Punsch ☕, Gondola ⛷️, Streamed Towns 🏙️)
     const minimapPois: MinimapPoi[] = [];
     for (const b of allBuildings) {
-      const emoji = b.kind === 'bank' ? '🏦' : b.kind === 'gunshop' ? '🔫' : '🍎';
+      const emoji = b.kind === 'bank' ? '🏦' : b.kind === 'gunshop' ? '🔫' : b.kind === 'punsch_shop' ? '☕' : '🍎';
       minimapPois.push({ x: b.x, z: b.z, emoji, label: b.name });
     }
     minimapPois.push({ x: GONDOLA_BASE.x, z: GONDOLA_BASE.z, emoji: '⛷️', label: 'Ski Gondola Base' });
@@ -3526,6 +4041,20 @@ export class ViceEngine {
       welcomeSignBanner: this.welcomeSignBanner,
       missionPassedInfo: this.missionPassedInfo,
       wastedReason: this.wastedReason,
+      seekChase: this.seekChaseActive
+        ? {
+            active: true,
+            phase: this.seekChasePhase,
+            timeRemaining: Math.max(0, Number(this.seekChaseTimer.toFixed(1))),
+            distToEscape: Math.round(Math.hypot(px - this.seekEscapeTarget.x, pz - this.seekEscapeTarget.z)),
+            chaserDistance: Math.round(
+              this.seekChasers.reduce((best, ch) => {
+                if (ch.hp <= 0) return best;
+                return Math.min(best, Math.hypot(px - ch.x, pz - ch.z));
+              }, 99),
+            ),
+          }
+        : null,
       minimapEntities: entities,
       minimapPois,
     });

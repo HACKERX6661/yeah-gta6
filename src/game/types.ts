@@ -18,7 +18,7 @@ export type PhoneAppId = 'quests' | 'weather' | 'garage' | 'gps' | 'radio';
 
 export type WeaponId = 'unarmed' | 'knife' | 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'rpg';
 
-export type ShopKind = 'gunshop' | 'bank' | 'market';
+export type ShopKind = 'gunshop' | 'bank' | 'market' | 'punsch_shop';
 
 export type HighwayRoadMode = 'autobahn' | 'country';
 
@@ -28,7 +28,9 @@ export type InteractKind =
   | 'bank_atm'
   | 'market_register'
   | 'market_fruit'
+  | 'punsch_counter'
   | 'gondola_board'
+  | 'gondola_exit'
   | 'ski_rack';
 
 export interface WeaponSpec {
@@ -375,6 +377,13 @@ export interface HudSnapshot {
   welcomeSignBanner: { title: string; subtitle: string } | null;
   missionPassedInfo: { title: string; reward: number } | null;
   wastedReason: string | null;
+  seekChase: {
+    active: boolean;
+    phase: 'alarm' | 'running' | 'escaped';
+    timeRemaining: number;
+    distToEscape: number;
+    chaserDistance: number;
+  } | null;
   minimapEntities: MinimapEntity[];
   minimapPois: MinimapPoi[];
 }

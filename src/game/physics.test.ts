@@ -11,7 +11,11 @@ import {
   shouldTrafficStopForSignalOrCrosswalk,
   stepSkiPhysics,
   stepVehiclePhysics,
+  computeGondolaPose,
+  gondolaCablePointAt,
+  getGondolaStationFloorY,
 } from './physics';
+import { GONDOLA_BASE, GONDOLA_SUMMIT, groundHeightAt } from './worldGen';
 
 test('vehicle momentum physics accelerates, turns with drift slip, and tilts suspension', () => {
   let state = {
@@ -98,6 +102,18 @@ test('traffic lights cycle cleanly and cars stop at red lights or zebra crosswal
     crosswalkPeds: [{ x: 77, z: 16 }],
   });
   assert.equal(stopForZebra, true, 'Traffic must yield at Zebra crosswalk when pedestrian is crossing');
+
+  // Sidewalk pedestrians (e.g. spawn at x=84.5 while lane is x=78.9) must NOT freeze traffic!
+  const clearOfSidewalk = shouldTrafficStopForSignalOrCrosswalk({
+    vx: 78.9,
+    vz: 10,
+    laneAxis: 'z',
+    laneDir: 1,
+    elapsedSec: 2,
+    stopLines: [-44, 16, 76],
+    crosswalkPeds: [{ x: 84.5, z: 16 }],
+  });
+  assert.equal(clearOfSidewalk, false, 'Sidewalk pedestrians must not halt moving traffic lanes');
 });
 
 test('ballistic ray-sphere intersection detects hits against SWAT & helicopter', () => {
@@ -174,3 +190,34 @@ test('downhill ski carving accelerates naturally down mountain gradient', () => 
   assert.ok(speed > 5, 'Skis must accelerate downhill under gravity');
   assert.ok(vx > 0 && vz > 0, 'Velocity must point downhill downslope');
 });
+
+test('circulating 4-cabin gondola moves continuously, clears terrain mid-slope, and opens doors in stations', () => {
+  const base = { x: GONDOLA_BASE.x, y: groundHeightAt(GONDOLA_BASE.x, GONDOLA_BASE.z), z: GONDOLA_BASE.z };
+  const summit = { x: GONDOLA_SUMMIT.x, y: groundHeightAt(GONDOLA_SUMMIT.x, GONDOLA_SUMMIT.z), z: GONDOLA_SUMMIT.z };
+
+  // Verify cable & cabin bottom stay well above mountain slope across full span
+  for (let i = 0; i <= 20; i++) {
+    const t = i / 20;
+    const pt = gondolaCablePointAt(t, base, summit, 6.0);
+    const groundY = groundHeightAt(pt.x, pt.z);
+    assert.ok(pt.y - 3.9 > groundY + 1.5, `Gondola cabin floor at t=${t} must stay clear above snow slope`);
+  }
+
+  // Verify continuous movement across loopPhase
+  const pStart = computeGondolaPose({ loopPhase: 0.0, cabinIndex: 0, totalCabins: 4, base, summit, liftHeight: 6.0 });
+  const pMid = computeGondolaPose({ loopPhase: 0.22, cabinIndex: 0, totalCabins: 4, base, summit, liftHeight: 6.0 });
+  assert.ok(Math.hypot(pMid.x - pStart.x, pMid.z - pStart.z) > 60, 'Cabin must travel visibly up the mountain');
+  assert.equal(pStart.inStation, 'base');
+  assert.ok(pStart.doorOpen > 0.9, 'Cabin doors open smoothly inside station');
+  assert.equal(pMid.inStation, null);
+  assert.equal(pMid.doorOpen, 0, 'Cabin doors close while aloft');
+
+  // Verify walkable elevated boarding deck + ramp at Base
+  const deck = getGondolaStationFloorY(base.x, base.z, base, summit);
+  assert.equal(deck.onDeck, true);
+  assert.ok(Math.abs(deck.floorY - (base.y + 2.0)) < 0.05);
+  const rampMid = getGondolaStationFloorY(base.x + 8.3, base.z, base, summit);
+  assert.equal(rampMid.onDeck, true);
+  assert.ok(rampMid.floorY > base.y + 0.5 && rampMid.floorY < base.y + 1.5);
+});
+

@@ -80,13 +80,14 @@ export default function App() {
   const engineRef = useRef<ViceEngine | null>(null);
 
   const [gameState, setGameState] = useState<GameState>('title');
-  const [quality, setQuality] = useState<QualityPreset>('ultra4k');
+  const [quality, setQuality] = useState<QualityPreset>('high');
   const [timePreset, setTimePreset] = useState<TimePreset>('sunrise');
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [gunShopOpen, setGunShopOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [world, setWorld] = useState<WorldBlueprint | null>(null);
+  const [initError, setInitError] = useState<string | null>(null);
 
   const gameStateRef = useRef<GameState>(gameState);
   gameStateRef.current = gameState;
@@ -100,34 +101,40 @@ export default function App() {
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
-    const engine = new ViceEngine({
-      canvas,
-      container,
-      quality,
-      timePreset,
-      onHudUpdate: (snap) => setHud(snap),
-      onTogglePhone: () => setPhoneOpen((prev) => !prev),
-      onOpenGunShop: () => setGunShopOpen(true),
-      onWastedChange: (wasted) => {
-        if (wasted) {
+    let engine: ViceEngine;
+    try {
+      engine = new ViceEngine({
+        canvas,
+        container,
+        quality,
+        timePreset,
+        onHudUpdate: (snap) => setHud(snap),
+        onTogglePhone: () => setPhoneOpen((prev) => !prev),
+        onOpenGunShop: () => setGunShopOpen(true),
+        onWastedChange: (wasted) => {
+          if (wasted) {
+            setGunShopOpen(false);
+            setPhoneOpen(false);
+            setGameState('wasted');
+          } else {
+            setGameState('playing');
+          }
+        },
+        onTogglePause: () => {
           setGunShopOpen(false);
-          setPhoneOpen(false);
-          setGameState('wasted');
-        } else {
-          setGameState('playing');
-        }
-      },
-      onTogglePause: () => {
-        setGunShopOpen(false);
-        if (gameStateRef.current === 'playing') {
-          engine.setGameState('paused');
-          setGameState('paused');
-        } else if (gameStateRef.current === 'paused') {
-          engine.setGameState('playing');
-          setGameState('playing');
-        }
-      },
-    });
+          if (gameStateRef.current === 'playing') {
+            engine.setGameState('paused');
+            setGameState('paused');
+          } else if (gameStateRef.current === 'paused') {
+            engine.setGameState('playing');
+            setGameState('playing');
+          }
+        },
+      });
+    } catch (err) {
+      setInitError(err instanceof Error ? err.message : 'Unable to initialize 3D WebGL renderer in this browser.');
+      return;
+    }
     engineRef.current = engine;
     setWorld(engine.getWorldBlueprint());
 
@@ -217,9 +224,8 @@ export default function App() {
   }, []);
 
   const handleDownloadPhoto = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const url = canvas.toDataURL('image/png');
+    const url = engineRef.current?.capturePhotoDataUrl() ?? canvasRef.current?.toDataURL('image/png');
+    if (!url) return;
     const a = document.createElement('a');
     a.href = url;
     a.download = `vice-coast-photo-${Date.now()}.png`;
@@ -232,7 +238,16 @@ export default function App() {
     <div ref={containerRef} className="relative w-screen h-screen overflow-hidden bg-slate-950">
       <canvas ref={canvasRef} className="block w-full h-full" />
 
-      {gameState === 'title' && (
+      {initError && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-6 text-slate-100">
+          <div className="max-w-md border border-rose-500/60 bg-slate-900 p-6 rounded space-y-2">
+            <h2 className="font-display text-lg font-bold text-rose-400">3D Graphics Unavailable</h2>
+            <p className="text-sm text-slate-300">{initError}</p>
+          </div>
+        </div>
+      )}
+
+      {!initError && gameState === 'title' && (
         <TitleScreen
           quality={quality}
           timePreset={timePreset}

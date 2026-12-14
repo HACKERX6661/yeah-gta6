@@ -59,10 +59,12 @@ export const Minimap: React.FC<MinimapProps> = ({ hud, world }) => {
       ctx.fillRect(px, pz, p.length * scale, p.width * scale);
     }
 
-    // House blocks
+    // House blocks (culled to visible radar area)
     ctx.fillStyle = '#334155';
+    const maxHouseSpan = size * 0.78;
     for (const h of world.houses) {
       const [hx, hz] = toMap(h.x - h.width * 0.5, h.z - h.depth * 0.5);
+      if (Math.abs(hx) > maxHouseSpan || Math.abs(hz) > maxHouseSpan) continue;
       ctx.fillRect(hx, hz, h.width * scale, h.depth * scale);
     }
 

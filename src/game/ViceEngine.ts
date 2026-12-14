@@ -131,6 +131,7 @@ interface ActivePedestrian {
   hostile: boolean;
   fireCooldown: number;
   droppedLoot: boolean;
+  isSeekChaser?: boolean;
 }
 
 interface ActiveProp {
@@ -212,16 +213,20 @@ export class ViceEngine {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private useComposer = false;
+  private envTexture: THREE.Texture | null = null;
+  private currentShadowMapSize = 0;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private isSoftwareGl = false;
-  private quality: QualityPreset = 'ultra4k';
+  private quality: QualityPreset = 'high';
   private resizeObserver: ResizeObserver;
 
   private world: WorldBlueprint;
   private textures: WorldTexturePack;
   private oceanMat: THREE.ShaderMaterial;
   private skyMat: THREE.ShaderMaterial;
+  private skyMesh!: THREE.Mesh;
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private cloudMat: THREE.MeshStandardMaterial;
@@ -252,12 +257,27 @@ export class ViceEngine {
   private terrainGeo!: THREE.BufferGeometry;
   private terrainBaseColors!: Float32Array;
   private roadMaterials: THREE.MeshStandardMaterial[] = [];
-  private puddlePool: Array<{ mesh: THREE.Mesh; mat: THREE.MeshPhysicalMaterial }> = [];
+  private puddleMat!: THREE.MeshStandardMaterial;
+  private puddlePool: Array<{ mesh: THREE.Mesh }> = [];
   private snowPoints!: THREE.Points;
   private snowPositions!: Float32Array;
   private roadWetness = 0;
+  private lastRoadWetness = -1;
   private snowLevel = 0;
   private lastSnowTint = -1;
+  private lastSignalPhaseKey = '';
+  private lampSortAccum = 99;
+  private lastLampIntensity = -1;
+  private tmpSunDir = new THREE.Vector3();
+  private tmpCloudSlate = new THREE.Color('#cbd5e1');
+  private tmpHemiHorizon = new THREE.Color();
+  private cachedColWorld: {
+    halfSize: number;
+    buildings: WorldBlueprint['buildings'];
+    houses: WorldBlueprint['houses'];
+    trees: WorldBlueprint['trees'];
+    piers: WorldBlueprint['piers'];
+  } | null = null;
 
   // Mount Leonida Gondola & Alpine Skis
   private gondolaRig!: GondolaRig;
@@ -438,34 +458,28 @@ export class ViceEngine {
       canvas: this.canvas,
       antialias: !this.isSoftwareGl && opts.quality !== 'performance',
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.85;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && opts.quality !== 'performance';
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2('#7fb4d9', 0.0014);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    if (!this.isSoftwareGl) {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    }
+    this.scene.environment = opts.quality === 'performance' ? null : this.envTexture;
     this.scene.environmentIntensity = 0.42;
-    pmrem.dispose();
 
     const w = Math.max(320, this.container.clientWidth);
     const h = Math.max(240, this.container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(62, w / h, 0.25, 1600);
-
-    // Calibrated anti-flashbang bloom: only ultra-bright neon/explosions glow subtly
-    if (!this.isSoftwareGl && this.quality === 'ultra4k') {
-      this.composer = new EffectComposer(this.renderer);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.06, 0.35, 1.08);
-      this.composer.addPass(this.bloomPass);
-      this.composer.addPass(new OutputPass());
-    }
 
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.textures = createWorldTextures(maxAniso);
@@ -486,8 +500,10 @@ export class ViceEngine {
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight('#f5b873', 1.1);
-    this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.castShadow = !this.isSoftwareGl && opts.quality !== 'performance';
+    const initShadowSize = opts.quality === 'ultra4k' ? 2048 : 1024;
+    this.currentShadowMapSize = initShadowSize;
+    this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 420;
     const d = 140;
@@ -556,7 +572,7 @@ export class ViceEngine {
     this.scene.add(this.heliRig.group);
 
     const wakeGeo = new THREE.BoxGeometry(0.45, 0.12, 1.55);
-    for (let i = 0; i < 96; i++) {
+    for (let i = 0; i < 48; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: '#e0f2fe', transparent: true, opacity: 0, depthWrite: false });
       const mesh = new THREE.Mesh(wakeGeo, mat);
       mesh.visible = false;
@@ -615,7 +631,7 @@ export class ViceEngine {
     this.snowPoints.frustumCulled = false;
     this.scene.add(this.snowPoints);
 
-    this.handleResize();
+    this.applyQualitySettings();
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
     this.bindEvents();
@@ -626,10 +642,13 @@ export class ViceEngine {
   }
 
   private buildTerrainAndSky(): void {
-    this.scene.add(new THREE.Mesh(new THREE.SphereGeometry(1250, 32, 20), this.skyMat));
+    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(760, 28, 16), this.skyMat);
+    this.skyMesh.frustumCulled = false;
+    this.skyMesh.renderOrder = -100;
+    this.scene.add(this.skyMesh);
 
     const size = WORLD_HALF_SIZE * 2;
-    const segs = this.isSoftwareGl ? 180 : 288;
+    const segs = this.isSoftwareGl ? 128 : 160;
     this.terrainGeo = new THREE.PlaneGeometry(size, size, segs, segs);
     this.terrainGeo.rotateX(-Math.PI / 2);
 
@@ -685,12 +704,14 @@ export class ViceEngine {
     this.scene.add(terrainMesh);
 
     // Massive realistic ocean plane
-    const oceanGeo = new THREE.PlaneGeometry(1600, 1600, 140, 140);
+    const oceanGeo = new THREE.PlaneGeometry(1600, 1600, 96, 96);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMesh = new THREE.Mesh(oceanGeo, this.oceanMat);
     oceanMesh.position.set(420, SEA_LEVEL, 80);
     this.scene.add(oceanMesh);
 
+    const cloudPuffGeo = new THREE.SphereGeometry(0.5, 10, 8);
+    cloudPuffGeo.userData.shared = true;
     for (const c of this.world.clouds) {
       const cg = new THREE.Group();
       cg.position.set(c.x, c.y, c.z);
@@ -700,7 +721,7 @@ export class ViceEngine {
         [0.38, -0.05, -0.1, 0.78],
         [0.1, 0.18, 0.06, 0.65],
       ]) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), this.cloudMat);
+        const puff = new THREE.Mesh(cloudPuffGeo, this.cloudMat);
         puff.scale.set(c.scaleX * s, c.scaleY * s, c.scaleZ * s);
         puff.position.set(ox * c.scaleX, oy * c.scaleY, oz * c.scaleZ);
         cg.add(puff);
@@ -752,7 +773,16 @@ export class ViceEngine {
       this.roadMaterials.push(roadMat);
     }
 
-    // Dynamic Rain Puddles along Vice Coast avenues (shine brightly during & after rain!)
+    // Dynamic Rain Puddles along Vice Coast avenues (single shared material + geometry!)
+    this.puddleMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      roughness: 0.04,
+      metalness: 0.55,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const puddleGeo = new THREE.CircleGeometry(1, 14);
     const puddleSpots: Array<[number, number, number]> = [
       [76, 12, 3.6], [76, -8, 2.9], [76, 36, 3.4], [76, 62, 2.8], [76, -34, 3.1],
       [16, 16, 4.0], [16, -24, 3.0], [16, 52, 3.2], [16, -90, 3.5], [16, -180, 3.4],
@@ -760,22 +790,13 @@ export class ViceEngine {
       [44, 16, 3.2], [64, 16, 2.6], [-18, 16, 3.3], [-74, 16, 3.0], [-140, 16, 3.1],
     ];
     for (const [px, pz, rad] of puddleSpots) {
-      const mat = new THREE.MeshPhysicalMaterial({
-        color: '#38bdf8',
-        roughness: 0.04,
-        metalness: 0.25,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(new THREE.CircleGeometry(rad, 14), mat);
+      const mesh = new THREE.Mesh(puddleGeo, this.puddleMat);
       mesh.rotation.x = -Math.PI / 2;
+      mesh.scale.set(rad, rad, 1);
       mesh.position.set(px, CITY_ELEV + 0.046, pz);
       mesh.visible = false;
       this.homeCityGroup.add(mesh);
-      this.puddlePool.push({ mesh, mat });
+      this.puddlePool.push({ mesh });
     }
 
     // Zebra Crosswalks!
@@ -1158,7 +1179,7 @@ export class ViceEngine {
     const w = Math.max(320, this.container.clientWidth);
     const h = Math.max(240, this.container.clientHeight);
     const rawDpr = window.devicePixelRatio || 1;
-    const cap = this.isSoftwareGl ? 1.0 : this.quality === 'ultra4k' ? 2.0 : this.quality === 'high' ? 1.5 : 1.0;
+    const cap = this.isSoftwareGl ? 1.0 : this.quality === 'ultra4k' ? 2.0 : this.quality === 'high' ? 1.35 : 1.0;
     this.renderer.setPixelRatio(Math.min(rawDpr, cap));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -1175,7 +1196,7 @@ export class ViceEngine {
   private tick(): void {
     if (this.disposed) return;
     const now = performance.now();
-    const dt = Math.min(0.08, Math.max(0.004, (now - this.lastFrameMs) / 1000));
+    const dt = Math.min(0.05, Math.max(0.004, (now - this.lastFrameMs) / 1000));
     this.lastFrameMs = now;
     this.elapsed += dt;
 
@@ -1187,7 +1208,7 @@ export class ViceEngine {
 
     this.oceanMat.uniforms.uTime.value = this.elapsed;
     this.skyMat.uniforms.uTime.value = this.elapsed;
-    this.syncAtmosphere();
+    this.syncAtmosphere(dt);
     this.updateTrafficSignalsVisuals();
     this.updateClouds(dt);
     this.updateBoatWakes(dt);
@@ -1196,7 +1217,7 @@ export class ViceEngine {
     this.updateTracers(dt);
     this.updateRocketsAndExplosions(dt);
 
-    if (this.composer) this.composer.render();
+    if (this.useComposer && this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
 
     this.hudAccum += dt;
@@ -1242,7 +1263,10 @@ export class ViceEngine {
     this.updateTrafficAndBoats(dt);
   }
 
-  private getActiveCollisionWorld() {
+  private buildActiveCollisionWorld() {
+    if (this.loadedTownChunks.size === 0 && this.homeCityMounted) {
+      return this.world;
+    }
     const extraBuildings = [];
     const extraHouses = [];
     const extraTrees = [];
@@ -1258,6 +1282,10 @@ export class ViceEngine {
       trees: this.homeCityMounted ? [...this.world.trees, ...extraTrees] : extraTrees,
       piers: this.homeCityMounted ? this.world.piers : [],
     };
+  }
+
+  private getActiveCollisionWorld() {
+    return this.cachedColWorld ?? this.buildActiveCollisionWorld();
   }
 
   private updateStreamingTowns(dt: number): void {
@@ -1301,10 +1329,12 @@ export class ViceEngine {
         this.scene.remove(entry.group);
         entry.group.traverse((obj) => {
           const mesh = obj as THREE.Mesh;
-          if (mesh.geometry) mesh.geometry.dispose();
+          if (mesh.geometry && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
           if (mesh.material) {
-            if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
-            else mesh.material.dispose();
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const m of mats) {
+              if (!m.userData?.shared) m.dispose();
+            }
           }
         });
         this.loadedTownChunks.delete(key);
@@ -1523,13 +1553,14 @@ export class ViceEngine {
       }
     }
 
+    this.updateStreamingTowns(dt);
+    this.cachedColWorld = this.buildActiveCollisionWorld();
     if (this.activeVehicle) {
       this.updateDrivenVehicle(dt, fwdInput, sideInput, boost);
     } else if (!this.ridingGondola) {
       this.updateOnFootPlayer(dt, fwdInput, sideInput, boost);
     }
 
-    this.updateStreamingTowns(dt);
     this.updateTrafficAndBoats(dt);
     this.updatePhysicsCollisions(dt);
     this.updatePedestrians(dt);
@@ -1537,6 +1568,7 @@ export class ViceEngine {
     this.updateWantedResponse(dt);
     this.updateSeekChase(dt);
     this.updateCameraFollow();
+    this.cachedColWorld = null;
 
     const bankRig = this.buildingRigs.get('bldg-bank');
     if (bankRig?.vaultDoor) {
@@ -1978,16 +2010,25 @@ export class ViceEngine {
   }
 
   private updatePhysicsCollisions(dt: number): void {
+    const px = this.activeVehicle ? this.activeVehicle.x : this.playerX;
+    const pz = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
+
     // 1. Vehicle-vs-Vehicle Crashes + Explosion Check (ZERO NOCLIP, with damage cooldown!)
     for (let i = 0; i < this.vehicles.length; i++) {
       const a = this.vehicles[i];
       if (a.kind === 'boat' || a.exploded) continue;
       if (a.crashCooldown > 0) a.crashCooldown = Math.max(0, a.crashCooldown - dt);
+      if (Math.abs(a.x - px) > 220 || Math.abs(a.z - pz) > 220) continue;
+
+      const aSpeedSq = a.vx * a.vx + a.vz * a.vz;
       const bodyA = { x: a.x, z: a.z, vx: a.vx, vz: a.vz, radius: a.radius, mass: a.mass };
 
       for (let j = i + 1; j < this.vehicles.length; j++) {
         const b = this.vehicles[j];
         if (b.kind === 'boat' || b.exploded) continue;
+        if (aSpeedSq < 0.01 && b.vx * b.vx + b.vz * b.vz < 0.01 && a !== this.activeVehicle && b !== this.activeVehicle) {
+          continue;
+        }
         const bodyB = { x: b.x, z: b.z, vx: b.vx, vz: b.vz, radius: b.radius, mass: b.mass };
         const res = resolveBodyImpulse(bodyA, bodyB, 0.52);
         if (res.collided) {
@@ -2013,14 +2054,16 @@ export class ViceEngine {
       }
 
       // 2. Vehicle-vs-Pedestrian / Gang / Cop Knockdown (ZERO NOCLIP!)
-      const vehSpd = Math.hypot(a.vx, a.vz);
-      if (vehSpd > 2.2) {
+      if (aSpeedSq > 4.84) {
+        const vehSpd = Math.sqrt(aSpeedSq);
         for (const ped of this.pedestrians) {
           if (ped.hp <= 0) continue;
           const dx = ped.x - a.x;
           const dz = ped.z - a.z;
+          const maxR = a.radius + 0.65;
+          if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) continue;
           const dist = Math.hypot(dx, dz);
-          if (dist < a.radius + 0.65) {
+          if (dist < maxR) {
             const nx = dist > 0.01 ? dx / dist : 1;
             const nz = dist > 0.01 ? dz / dist : 0;
             ped.x = a.x + nx * (a.radius + 0.72);
@@ -2038,13 +2081,16 @@ export class ViceEngine {
         }
       }
 
-      // 3. Vehicle-vs-Cones/Crates
-      for (const prop of this.props) {
-        const bodyP = { x: prop.x, z: prop.z, vx: prop.vx, vz: prop.vz, radius: prop.radius, mass: prop.mass };
-        const res = resolveBodyImpulse(bodyA, bodyP, 0.72);
-        if (res.collided) {
-          prop.x = bodyP.x; prop.z = bodyP.z; prop.vx = bodyP.vx; prop.vz = bodyP.vz;
-          prop.spin += (Math.random() - 0.5) * 14;
+      // 3. Vehicle-vs-Cones/Crates (only moving vehicles)
+      if (aSpeedSq > 0.04 || a === this.activeVehicle) {
+        for (const prop of this.props) {
+          if (Math.abs(prop.x - a.x) > 5 || Math.abs(prop.z - a.z) > 5) continue;
+          const bodyP = { x: prop.x, z: prop.z, vx: prop.vx, vz: prop.vz, radius: prop.radius, mass: prop.mass };
+          const res = resolveBodyImpulse(bodyA, bodyP, 0.72);
+          if (res.collided) {
+            prop.x = bodyP.x; prop.z = bodyP.z; prop.vx = bodyP.vx; prop.vz = bodyP.vz;
+            prop.spin += (Math.random() - 0.5) * 14;
+          }
         }
       }
     }
@@ -2055,6 +2101,7 @@ export class ViceEngine {
         if (ped.hp <= 0) continue;
         const dx = this.playerX - ped.x;
         const dz = this.playerZ - ped.z;
+        if (Math.abs(dx) > 1.0 || Math.abs(dz) > 1.0) continue;
         const dist = Math.hypot(dx, dz);
         if (dist < 0.88 && dist > 0.001) {
           const nx = dx / dist;
@@ -2075,21 +2122,23 @@ export class ViceEngine {
 
     const pBody = { x: this.playerX, z: this.playerZ, vx: 0, vz: 0, radius: 0.55, mass: 75 };
     for (const prop of this.props) {
-      if (!this.activeVehicle) {
+      if (!this.activeVehicle && Math.abs(prop.x - this.playerX) < 2.2 && Math.abs(prop.z - this.playerZ) < 2.2) {
         const bodyP = { x: prop.x, z: prop.z, vx: prop.vx, vz: prop.vz, radius: prop.radius, mass: prop.mass };
         if (resolveBodyImpulse(pBody, bodyP, 0.4).collided) {
           prop.x = bodyP.x; prop.z = bodyP.z; prop.vx = bodyP.vx + Math.sin(this.playerYaw) * 2.5;
           prop.vz = bodyP.vz + Math.cos(this.playerYaw) * 2.5;
         }
       }
-      prop.x += prop.vx * dt;
-      prop.z += prop.vz * dt;
-      prop.vx *= Math.max(0, 1 - dt * 3.8);
-      prop.vz *= Math.max(0, 1 - dt * 3.8);
-      prop.spin *= Math.max(0, 1 - dt * 4.5);
-      prop.y = groundHeightAt(prop.x, prop.z);
-      prop.mesh.position.set(prop.x, prop.y, prop.z);
-      prop.mesh.rotation.y += prop.spin * dt;
+      if (Math.abs(prop.vx) > 0.01 || Math.abs(prop.vz) > 0.01 || Math.abs(prop.spin) > 0.01) {
+        prop.x += prop.vx * dt;
+        prop.z += prop.vz * dt;
+        prop.vx *= Math.max(0, 1 - dt * 3.8);
+        prop.vz *= Math.max(0, 1 - dt * 3.8);
+        prop.spin *= Math.max(0, 1 - dt * 4.5);
+        prop.y = groundHeightAt(prop.x, prop.z);
+        prop.mesh.position.set(prop.x, prop.y, prop.z);
+        prop.mesh.rotation.y += prop.spin * dt;
+      }
     }
   }
 
@@ -2144,6 +2193,7 @@ export class ViceEngine {
   }
 
   private updatePedestrians(dt: number): void {
+    const colWorld = this.getActiveCollisionWorld();
     for (const p of this.pedestrians) {
       if (p.hp <= 0) {
         p.rig.bodyPivot.rotation.set(-Math.PI * 0.48, 0, 0);
@@ -2172,9 +2222,10 @@ export class ViceEngine {
       }
       p.rig.bodyPivot.rotation.set(0, 0, 0);
 
-      if (this.seekChasers.includes(p)) continue;
+      if (p.isSeekChaser) continue;
 
-      if (p.role === 'swat' || p.role === 'police' || (p.role === 'gang' && p.hostile)) {
+      const isCombatant = p.role === 'swat' || p.role === 'police' || (p.role === 'gang' && p.hostile);
+      if (isCombatant) {
         const dx = this.playerX - p.x;
         const dz = this.playerZ - p.z;
         const dist = Math.hypot(dx, dz);
@@ -2185,7 +2236,7 @@ export class ViceEngine {
             p.x + Math.sin(p.yaw) * sp * dt,
             p.z + Math.cos(p.yaw) * sp * dt,
             0.48,
-            this.world,
+            colWorld,
             false,
           );
           p.x = res.x;
@@ -2209,7 +2260,12 @@ export class ViceEngine {
           p.x += dir * p.speed * dt;
           if (Math.abs(p.x - p.originX) > 18) p.yaw += Math.PI;
         }
+        if (Math.abs(p.x - this.playerX) > 140 || Math.abs(p.z - this.playerZ) > 140) {
+          continue;
+        }
         p.walkPhase += dt * p.speed * 4.5;
+      } else if (Math.abs(p.x - this.playerX) > 140 || Math.abs(p.z - this.playerZ) > 140) {
+        continue;
       }
 
       p.y = groundHeightAt(p.x, p.z);
@@ -2462,6 +2518,9 @@ export class ViceEngine {
 
   private updateTrafficSignalsVisuals(): void {
     const phase = getTrafficSignalPhase(this.elapsed);
+    const key = `${phase.nsColor}-${phase.ewColor}`;
+    if (key === this.lastSignalPhaseKey) return;
+    this.lastSignalPhaseKey = key;
     for (const s of this.signalRigs) {
       s.nsRed.emissiveIntensity = phase.nsColor === 'red' ? 2.2 : 0.08;
       s.nsYellow.emissiveIntensity = phase.nsColor === 'yellow' ? 2.2 : 0.08;
@@ -2587,32 +2646,31 @@ export class ViceEngine {
       this.snowLevel = Math.max(0, this.snowLevel - dt * 0.03);
     }
 
-    // Apply glossy wet-road material properties across Vice Coast + loaded streamed towns
-    const wetRoughness = 0.94 - this.roadWetness * 0.72;
-    const wetMetal = 0.02 + this.roadWetness * 0.28;
-    for (const mat of this.roadMaterials) {
-      mat.roughness = wetRoughness;
-      mat.metalness = wetMetal;
-    }
-    for (const chunk of this.loadedTownChunks.values()) {
-      for (const mat of chunk.roadMats) {
+    // Apply glossy wet-road material properties & puddles only when wetness changes
+    if (Math.abs(this.roadWetness - this.lastRoadWetness) > 0.008) {
+      this.lastRoadWetness = this.roadWetness;
+      const wetRoughness = 0.94 - this.roadWetness * 0.72;
+      const wetMetal = 0.02 + this.roadWetness * 0.28;
+      for (const mat of this.roadMaterials) {
         mat.roughness = wetRoughness;
         mat.metalness = wetMetal;
       }
-    }
+      for (const chunk of this.loadedTownChunks.values()) {
+        for (const mat of chunk.roadMats) {
+          mat.roughness = wetRoughness;
+          mat.metalness = wetMetal;
+        }
+      }
 
-    // Reflective water puddles on streets during & after rain!
-    const puddleVisible = this.roadWetness > 0.05;
-    const puddleOpacity = Math.min(0.68, this.roadWetness * 0.72);
-    for (const pud of this.puddlePool) {
-      pud.mesh.visible = puddleVisible;
-      if (puddleVisible) {
-        pud.mat.opacity = puddleOpacity;
+      const puddleVisible = this.roadWetness > 0.05;
+      this.puddleMat.opacity = puddleVisible ? Math.min(0.68, this.roadWetness * 0.72) : 0;
+      for (const pud of this.puddlePool) {
+        pud.mesh.visible = puddleVisible;
       }
     }
 
     // Snowfall ground frosting across city & pine foothills
-    if (Math.abs(this.snowLevel - this.lastSnowTint) > 0.03) {
+    if (Math.abs(this.snowLevel - this.lastSnowTint) > 0.06) {
       this.lastSnowTint = this.snowLevel;
       const colAttr = this.terrainGeo.attributes.color as THREE.BufferAttribute;
       const posAttr = this.terrainGeo.attributes.position as THREE.BufferAttribute;
@@ -2908,7 +2966,7 @@ export class ViceEngine {
     if (this.activeQuest?.goalType === 'takedown_heli') this.advanceQuest(1);
   }
 
-  private syncAtmosphere(): void {
+  private syncAtmosphere(dt = 0): void {
     const atm = computeAtmosphereState(this.hour, this.weather);
     const sunDist = 180;
     const elev = Math.max(0.14, atm.sunElevation);
@@ -2918,16 +2976,26 @@ export class ViceEngine {
 
     const focusX = this.camera.position.x;
     const focusZ = this.camera.position.z;
+    if (this.skyMesh) {
+      this.skyMesh.position.copy(this.camera.position);
+    }
     this.sunLight.position.set(focusX + sx, sy, focusZ + sz);
     this.sunLight.target.position.set(focusX, 0, focusZ);
     this.sunLight.color.set(atm.sunColor);
     this.sunLight.intensity = atm.sunIntensity + this.lightningFlash * 1.45;
 
     this.hemiLight.color.set(atm.hemiSkyColor);
+    if (!this.scene.environment) {
+      this.tmpHemiHorizon.set(atm.skyHorizonColor);
+      this.hemiLight.color.lerp(this.tmpHemiHorizon, 0.34);
+    }
     this.hemiLight.groundColor.set(atm.hemiGroundColor);
-    this.hemiLight.intensity = atm.hemiIntensity + this.lightningFlash * 0.55;
+    const noIblFill = this.scene.environment ? 0 : 0.36 * (1 - atm.nightFactor * 0.65);
+    this.hemiLight.intensity = atm.hemiIntensity + noIblFill + this.lightningFlash * 0.55;
 
-    this.scene.environmentIntensity = Math.max(0.18, 0.48 - atm.nightFactor * 0.32 + this.lightningFlash * 0.25);
+    if (this.scene.environment) {
+      this.scene.environmentIntensity = Math.max(0.18, 0.48 - atm.nightFactor * 0.32 + this.lightningFlash * 0.25);
+    }
     this.renderer.toneMappingExposure = atm.exposure + this.lightningFlash * 0.14;
 
     if (this.scene.fog instanceof THREE.FogExp2) {
@@ -2935,8 +3003,8 @@ export class ViceEngine {
       this.scene.fog.density = atm.fogDensity;
     }
 
-    const sunDir = new THREE.Vector3(sx, sy, sz).normalize();
-    this.oceanMat.uniforms.uSunDir.value.copy(sunDir);
+    this.tmpSunDir.set(sx, sy, sz).normalize();
+    this.oceanMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
     this.oceanMat.uniforms.uSunColor.value.set(atm.sunColor);
     this.oceanMat.uniforms.uSkyTop.value.set(atm.skyTopColor);
     this.oceanMat.uniforms.uSkyHorizon.value.set(atm.skyHorizonColor);
@@ -2945,26 +3013,37 @@ export class ViceEngine {
     this.oceanMat.uniforms.uNightFactor.value = atm.nightFactor;
     this.oceanMat.uniforms.uLightning.value = this.lightningFlash;
 
-    this.skyMat.uniforms.uSunDir.value.copy(sunDir);
+    this.skyMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
     this.skyMat.uniforms.uSunColor.value.set(atm.sunColor);
     this.skyMat.uniforms.uSkyTop.value.set(atm.skyTopColor);
     this.skyMat.uniforms.uSkyHorizon.value.set(atm.skyHorizonColor);
     this.skyMat.uniforms.uNightFactor.value = atm.nightFactor;
     this.skyMat.uniforms.uLightning.value = this.lightningFlash;
 
-    this.cloudMat.color.set(atm.skyHorizonColor).lerp(new THREE.Color('#cbd5e1'), this.weather === 'rain' ? 0.15 : 0.52);
+    this.cloudMat.color.set(atm.skyHorizonColor).lerp(this.tmpCloudSlate, this.weather === 'rain' ? 0.15 : 0.52);
 
     this.nightWindowMat.emissiveIntensity = 0.16 + atm.lampIntensity * 1.1;
     this.neonAccentMat.emissiveIntensity = 0.5 + atm.lampIntensity * 1.3;
     this.brightBulbMat.emissiveIntensity = 0.2 + atm.lampIntensity * 2.0;
     this.dimBulbMat.emissiveIntensity = 0.12 + atm.lampIntensity * 0.8;
 
-    for (const v of this.vehicles) v.rig.headlightMat.emissiveIntensity = 0.35 + atm.lampIntensity * 1.6;
+    if (Math.abs(atm.lampIntensity - this.lastLampIntensity) > 0.015) {
+      this.lastLampIntensity = atm.lampIntensity;
+      const headVal = 0.35 + atm.lampIntensity * 1.6;
+      for (const v of this.vehicles) v.rig.headlightMat.emissiveIntensity = headVal;
+    }
 
-    const px = this.activeVehicle ? this.activeVehicle.x : this.playerX;
-    const pz = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
-    if (atm.lampIntensity > 0.1) {
-      const sorted = [...this.world.lamps]
+    if (this.quality === 'performance' || this.isSoftwareGl || atm.lampIntensity <= 0.1) {
+      for (const light of this.pooledStreetLights) light.intensity = 0;
+      return;
+    }
+
+    this.lampSortAccum += dt;
+    if (this.lampSortAccum >= 0.35) {
+      this.lampSortAccum = 0;
+      const px = this.activeVehicle ? this.activeVehicle.x : this.playerX;
+      const pz = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
+      const sorted = this.world.lamps
         .map((lamp) => ({ lamp, d2: (lamp.x - px) ** 2 + (lamp.z - pz) ** 2 }))
         .sort((a, b) => a.d2 - b.d2);
       for (let i = 0; i < this.pooledStreetLights.length; i++) {
@@ -2976,8 +3055,6 @@ export class ViceEngine {
           light.intensity = atm.lampIntensity * (entry.lamp.isDimStreet ? 7.5 : 18.0);
         } else light.intensity = 0;
       }
-    } else {
-      for (const light of this.pooledStreetLights) light.intensity = 0;
     }
   }
 
@@ -3423,6 +3500,7 @@ export class ViceEngine {
         hostile: true,
         fireCooldown: 0.9,
         droppedLoot: false,
+        isSeekChaser: true,
       };
       this.pedestrians.push(chaser);
       this.seekChasers.push(chaser);
@@ -3532,10 +3610,12 @@ export class ViceEngine {
       this.scene.remove(this.seekGroup);
       this.seekGroup.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.geometry && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
         if (mesh.material) {
-          if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
-          else mesh.material.dispose();
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const m of mats) {
+            if (!m.userData?.shared) m.dispose();
+          }
         }
       });
       this.seekGroup = null;
@@ -3806,9 +3886,53 @@ export class ViceEngine {
     this.emitHud();
   }
 
+  private applyQualitySettings(): void {
+    const isFast = this.quality === 'performance';
+    const isUltra = this.quality === 'ultra4k';
+
+    if (!this.isSoftwareGl && isUltra && !this.composer) {
+      const w = Math.max(320, this.container.clientWidth);
+      const h = Math.max(240, this.container.clientHeight);
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.06, 0.35, 1.08);
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    }
+    this.useComposer = !this.isSoftwareGl && isUltra && Boolean(this.composer);
+
+    const shadowsOn = !this.isSoftwareGl && !isFast;
+    this.renderer.shadowMap.enabled = shadowsOn;
+    this.sunLight.castShadow = shadowsOn;
+    if (shadowsOn) {
+      const targetSize = isUltra ? 2048 : 1024;
+      if (this.currentShadowMapSize !== targetSize) {
+        this.currentShadowMapSize = targetSize;
+        this.sunLight.shadow.mapSize.set(targetSize, targetSize);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
+    }
+
+    this.scene.environment = isFast || this.isSoftwareGl ? null : this.envTexture;
+    this.camera.far = isFast ? 960 : isUltra ? 1600 : 1280;
+    this.lampSortAccum = 99;
+    this.handleResize();
+  }
+
   public setQuality(quality: QualityPreset): void {
     this.quality = quality;
-    this.handleResize();
+    this.applyQualitySettings();
+    this.syncAtmosphere(0.4);
+  }
+
+  public capturePhotoDataUrl(): string | null {
+    if (this.disposed) return null;
+    if (this.useComposer && this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+    return this.canvas.toDataURL('image/png');
   }
 
   public setMuted(muted: boolean): void {
@@ -4076,6 +4200,8 @@ export class ViceEngine {
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.audio.dispose();
     this.textures.dispose();
+    this.envTexture?.dispose();
+    this.composer?.dispose();
     this.renderer.dispose();
   }
 }

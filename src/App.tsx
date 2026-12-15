@@ -86,6 +86,7 @@ export default function App() {
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [gunShopOpen, setGunShopOpen] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [downloadingGame, setDownloadingGame] = useState(false);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [world, setWorld] = useState<WorldBlueprint | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
@@ -224,6 +225,37 @@ export default function App() {
     reader.readAsText(file);
   }, []);
 
+  const handleDownloadFullGame = useCallback(async () => {
+    if (downloadingGame) return;
+    setDownloadingGame(true);
+    try {
+      const resp = await fetch('./vice-coast-1zu1.html', { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const html = await resp.text();
+      if (!html.includes('<div id="root">') || html.length < 50_000) {
+        throw new Error('Standalone bundle not ready');
+      }
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'vice-coast-1zu1.html';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      const a = document.createElement('a');
+      a.href = './vice-coast-1zu1.html';
+      a.download = 'vice-coast-1zu1.html';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setDownloadingGame(false);
+    }
+  }, [downloadingGame]);
+
   const handleDownloadPhoto = useCallback(() => {
     const url = engineRef.current?.capturePhotoDataUrl() ?? canvasRef.current?.toDataURL('image/png');
     if (!url) return;
@@ -252,9 +284,11 @@ export default function App() {
         <TitleScreen
           quality={quality}
           timePreset={timePreset}
+          downloadingGame={downloadingGame}
           onChangeQuality={handleChangeQuality}
           onChangeTimePreset={handleChangeTimePreset}
           onStart={handleStart}
+          onDownloadFullGame={handleDownloadFullGame}
           onDownloadSave={handleDownloadSave}
           onLoadSave={handleLoadSave}
         />
@@ -321,9 +355,11 @@ export default function App() {
       {gameState === 'paused' && (
         <PauseModal
           quality={quality}
+          downloadingGame={downloadingGame}
           onResume={handleResume}
           onReturnTitle={handleReturnTitle}
           onChangeQuality={handleChangeQuality}
+          onDownloadFullGame={handleDownloadFullGame}
           onDownloadSave={handleDownloadSave}
           onDownloadPhoto={handleDownloadPhoto}
         />

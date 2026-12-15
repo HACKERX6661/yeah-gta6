@@ -1,21 +1,25 @@
 import React from 'react';
-import { Camera, Download, Play, RotateCcw } from 'lucide-react';
+import { Camera, Download, HardDriveDownload, Play, RotateCcw } from 'lucide-react';
 import { QualityPreset } from '../game/types';
 
 interface PauseModalProps {
   quality: QualityPreset;
+  downloadingGame: boolean;
   onResume: () => void;
   onReturnTitle: () => void;
   onChangeQuality: (q: QualityPreset) => void;
+  onDownloadFullGame: () => void;
   onDownloadSave: () => void;
   onDownloadPhoto: () => void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
   quality,
+  downloadingGame,
   onResume,
   onReturnTitle,
   onChangeQuality,
+  onDownloadFullGame,
   onDownloadSave,
   onDownloadPhoto,
 }) => {
@@ -59,6 +63,16 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           >
             <Play className="w-4 h-4 fill-current" />
             <span>Resume Game</span>
+          </button>
+
+          <button
+            data-testid="pause-download-game"
+            disabled={downloadingGame}
+            onClick={onDownloadFullGame}
+            className="w-full flex items-center justify-center gap-1.5 py-2 rounded bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-60 border border-sky-400/70 text-xs font-mono font-semibold text-sky-200 cursor-pointer"
+          >
+            <HardDriveDownload className="w-3.5 h-3.5 text-sky-300" />
+            <span>{downloadingGame ? 'Preparing 1:1 Game...' : 'Download Full Game (1:1 HTML)'}</span>
           </button>
 
           <div className="grid grid-cols-2 gap-2">

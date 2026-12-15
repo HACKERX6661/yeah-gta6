@@ -1,13 +1,15 @@
 import React, { useEffect, useRef } from 'react';
-import { Download, Play, Upload } from 'lucide-react';
+import { Download, HardDriveDownload, Play, Upload } from 'lucide-react';
 import { QualityPreset, TimePreset } from '../game/types';
 
 interface TitleScreenProps {
   quality: QualityPreset;
   timePreset: TimePreset;
+  downloadingGame: boolean;
   onChangeQuality: (q: QualityPreset) => void;
   onChangeTimePreset: (t: TimePreset) => void;
   onStart: () => void;
+  onDownloadFullGame: () => void;
   onDownloadSave: () => void;
   onLoadSave: (file: File) => void;
 }
@@ -15,9 +17,11 @@ interface TitleScreenProps {
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   quality,
   timePreset,
+  downloadingGame,
   onChangeQuality,
   onChangeTimePreset,
   onStart,
+  onDownloadFullGame,
   onDownloadSave,
   onLoadSave,
 }) => {
@@ -118,7 +122,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </div>
 
-        {/* Primary CTA & Save Download/Load */}
+        {/* Primary CTA & Full 1:1 Game + Save Download/Load */}
         <div className="space-y-2">
           <button
             data-start="true"
@@ -127,6 +131,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           >
             <Play className="w-4 h-4 fill-current" />
             <span>Enter Vice Coast</span>
+          </button>
+
+          <button
+            data-testid="download-game-btn"
+            disabled={downloadingGame}
+            onClick={onDownloadFullGame}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-60 border border-sky-400/70 text-xs font-mono font-semibold text-sky-200 uppercase tracking-wide cursor-pointer transition-colors"
+          >
+            <HardDriveDownload className="w-4 h-4 text-sky-300" />
+            <span>{downloadingGame ? 'Building 1:1 Offline Game...' : 'Download Full Game (1:1 Offline HTML)'}</span>
           </button>
 
           <div className="grid grid-cols-2 gap-2">

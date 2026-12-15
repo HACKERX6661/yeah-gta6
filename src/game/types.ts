@@ -8,7 +8,22 @@ export type WeatherMode = 'clear' | 'rain' | 'snow';
 
 export type RadioStation = 'synthwave' | 'coastal' | 'scanner' | 'off';
 
-export type VehicleKind = 'supercar' | 'coupe' | 'suv' | 'police' | 'truck' | 'swat' | 'boat';
+export type VehicleKind =
+  | 'supercar'
+  | 'racecar'
+  | 'formula'
+  | 'coupe'
+  | 'suv'
+  | 'police'
+  | 'truck'
+  | 'swat'
+  | 'boat'
+  | 'yacht';
+
+export type FaceStyle = 'smile' | 'shades' | 'glasses' | 'smirk' | 'serious' | 'cheerful';
+export type FacialHairStyle = 'none' | 'mustache' | 'goatee' | 'stubble';
+export type ShirtPattern = 'solid' | 'stripes' | 'hoodie' | 'hawaiian' | 'jacket' | 'jersey';
+export type HairStyle = 'short' | 'afro' | 'bob' | 'mohawk' | 'parted';
 
 export type HouseStyle = 'artdeco' | 'modern' | 'bungalow' | 'tower';
 
@@ -172,6 +187,7 @@ export interface VehicleSpawnSpec {
   laneAxis?: 'x' | 'z';
   laneDir?: 1 | -1;
   routeKind?: 'loop' | 'lkw_highway';
+  trafficSlotNorm?: number;
 }
 
 export type NpcRole = 'civilian' | 'worker' | 'clerk' | 'police' | 'swat' | 'gang';
@@ -191,6 +207,13 @@ export interface PedestrianSpawnSpec {
   speed: number;
   patrolAxis: 'x' | 'z';
   gangCrew?: 'vipers' | 'kings';
+  faceStyle?: FaceStyle;
+  facialHair?: FacialHairStyle;
+  shirtPattern?: ShirtPattern;
+  hairStyle?: HairStyle;
+  eyeColor?: string;
+  voicePitch?: number;
+  voiceRate?: number;
 }
 
 export interface PhysicsPropSpec {
@@ -374,6 +397,7 @@ export interface HudSnapshot {
   questProgress: number;
   questCompletedIds: string[];
   statusBanner: string | null;
+  npcSubtitle: { speaker: string; text: string } | null;
   welcomeSignBanner: { title: string; subtitle: string } | null;
   missionPassedInfo: { title: string; reward: number } | null;
   wastedReason: string | null;

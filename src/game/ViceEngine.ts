@@ -35,6 +35,7 @@ import {
   computeCrashDamage,
   computeGondolaPose,
   computePursuitDrive,
+  computeTrafficDensityFactor,
   computeWantedStars,
   getGondolaStationFloorY,
   getPoliceSpawnTargets,
@@ -105,6 +106,8 @@ interface ActiveVehicle {
   laneAxis?: 'x' | 'z';
   laneDir?: 1 | -1;
   routeKind?: 'loop' | 'lkw_highway';
+  trafficSlotNorm?: number;
+  trafficHidden?: boolean;
   deliveryPause: number;
   crashCooldown: number;
 }
@@ -132,6 +135,9 @@ interface ActivePedestrian {
   fireCooldown: number;
   droppedLoot: boolean;
   isSeekChaser?: boolean;
+  voicePitch?: number;
+  voiceRate?: number;
+  voiceCooldown?: number;
 }
 
 interface ActiveProp {
@@ -394,6 +400,11 @@ export class ViceEngine {
   private questCompletedIds: string[] = [];
   private statusBanner: string | null = null;
   private bannerTimer = 0;
+  private npcSubtitle: { speaker: string; text: string } | null = null;
+  private npcSubtitleTimer = 0;
+  private ambientVoiceCooldown = 3.2;
+  private pursuitVoiceCooldown = 1.5;
+  private lastInsideBuildingId: string | null = null;
   private missionPassedInfo: { title: string; reward: number } | null = null;
   private missionPassedTimer = 0;
   private wastedReason: string | null = null;
@@ -553,7 +564,7 @@ export class ViceEngine {
     this.buildRoadsAndPiers();
     this.buildCityObjects();
 
-    // Player starts UNARMED (Fists only!)
+    // Player starts UNARMED (Fists only!) with cool coastal jacket & shades
     this.playerRig = buildHumanGroup({
       role: 'civilian',
       shirtColor: '#f43f5e',
@@ -561,6 +572,11 @@ export class ViceEngine {
       skinTone: '#e0ac84',
       hairColor: '#18181b',
       hasHat: false,
+      faceStyle: 'shades',
+      facialHair: 'stubble',
+      shirtPattern: 'jacket',
+      hairStyle: 'parted',
+      eyeColor: '#0284c7',
     });
     this.playerRig.setWeapon?.('unarmed');
     this.playerRig.group.position.set(this.playerX, this.playerY, this.playerZ);
@@ -943,6 +959,7 @@ export class ViceEngine {
         laneAxis: v.laneAxis,
         laneDir: v.laneDir,
         routeKind: v.routeKind,
+        trafficSlotNorm: v.trafficSlotNorm,
       });
     }
 
@@ -955,6 +972,11 @@ export class ViceEngine {
         skinTone: p.skinTone,
         hairColor: p.hairColor,
         hasHat: p.hasHat,
+        faceStyle: p.faceStyle,
+        facialHair: p.facialHair,
+        shirtPattern: p.shirtPattern,
+        hairStyle: p.hairStyle,
+        eyeColor: p.eyeColor,
       });
       rig.group.position.set(p.x, p.y, p.z);
       rig.group.rotation.y = p.yaw;
@@ -981,6 +1003,9 @@ export class ViceEngine {
         hostile: false,
         fireCooldown: 1.4,
         droppedLoot: false,
+        voicePitch: p.voicePitch ?? 1.0,
+        voiceRate: p.voiceRate ?? 1.02,
+        voiceCooldown: 0,
       });
     }
 
@@ -1003,6 +1028,20 @@ export class ViceEngine {
     }
   }
 
+  private isWaterVessel(kind: VehicleKind): kind is 'boat' | 'yacht' {
+    return kind === 'boat' || kind === 'yacht';
+  }
+
+  private speakNpcVoiceline(
+    speaker: string,
+    text: string,
+    opts?: { pitch?: number; rate?: number; priority?: 'low' | 'normal' | 'high' },
+  ): void {
+    this.npcSubtitle = { speaker, text };
+    this.npcSubtitleTimer = 3.5;
+    this.audio.speak(text, opts);
+  }
+
   private spawnActiveVehicle(opts: {
     id: string;
     kind: VehicleKind;
@@ -1016,6 +1055,7 @@ export class ViceEngine {
     laneAxis?: 'x' | 'z';
     laneDir?: 1 | -1;
     routeKind?: 'loop' | 'lkw_highway';
+    trafficSlotNorm?: number;
   }): ActiveVehicle {
     const rig = buildVehicleGroup(opts.kind, opts.bodyColor);
     rig.group.position.set(opts.x, opts.y, opts.z);
@@ -1034,15 +1074,39 @@ export class ViceEngine {
       speed: 0,
       pitchTilt: 0,
       rollTilt: 0,
-      radius: opts.kind === 'truck' ? 2.6 : opts.kind === 'swat' ? 2.3 : 2.0,
-      mass: opts.kind === 'truck' ? 4800 : opts.kind === 'swat' ? 3800 : opts.kind === 'suv' ? 2200 : 1450,
-      hp: opts.kind === 'swat' ? 260 : opts.kind === 'truck' ? 240 : 150,
+      radius:
+        opts.kind === 'yacht'
+          ? 3.1
+          : opts.kind === 'truck'
+            ? 2.6
+            : opts.kind === 'swat'
+              ? 2.3
+              : opts.kind === 'boat'
+                ? 2.2
+                : 2.0,
+      mass:
+        opts.kind === 'yacht'
+          ? 6400
+          : opts.kind === 'truck'
+            ? 4800
+            : opts.kind === 'swat'
+              ? 3800
+              : opts.kind === 'suv'
+                ? 2200
+                : opts.kind === 'formula'
+                  ? 860
+                  : opts.kind === 'racecar'
+                    ? 1280
+                    : 1450,
+      hp: opts.kind === 'swat' ? 260 : opts.kind === 'truck' ? 240 : opts.kind === 'yacht' ? 280 : 150,
       exploded: false,
       isTraffic: opts.isTraffic,
       isPursuit: opts.isPursuit,
       laneAxis: opts.laneAxis,
       laneDir: opts.laneDir,
       routeKind: opts.routeKind,
+      trafficSlotNorm: opts.trafficSlotNorm,
+      trafficHidden: false,
       deliveryPause: 0,
       crashCooldown: 0,
     };
@@ -1468,6 +1532,12 @@ export class ViceEngine {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.statusBanner = null;
     }
+    if (this.npcSubtitleTimer > 0) {
+      this.npcSubtitleTimer -= dt;
+      if (this.npcSubtitleTimer <= 0) this.npcSubtitle = null;
+    }
+    if (this.ambientVoiceCooldown > 0) this.ambientVoiceCooldown -= dt;
+    if (this.pursuitVoiceCooldown > 0) this.pursuitVoiceCooldown -= dt;
     if (this.welcomeBannerTimer > 0) {
       this.welcomeBannerTimer -= dt;
       if (this.welcomeBannerTimer <= 0) this.welcomeSignBanner = null;
@@ -1477,6 +1547,30 @@ export class ViceEngine {
       if (this.missionPassedTimer <= 0) this.missionPassedInfo = null;
     }
     this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 1.4);
+
+    // Building clerk greetings when walking inside a shop or bank
+    const pxNow = this.activeVehicle ? this.activeVehicle.x : this.playerX;
+    const pzNow = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
+    const insideNow = this.world.buildings.find(
+      (b) => Math.abs(pxNow - b.x) < b.width * 0.45 && Math.abs(pzNow - b.z) < b.depth * 0.45,
+    );
+    const nextBldgId = insideNow?.id ?? null;
+    if (nextBldgId && nextBldgId !== this.lastInsideBuildingId) {
+      const greeting =
+        insideNow!.kind === 'gunshop'
+          ? ['Gunsmith', 'Welcome to Ammu-Coast! Lock and load.', 0.88]
+          : insideNow!.kind === 'market'
+            ? ['Grocer', 'Fresh Vice Coast fruit just arrived!', 1.12]
+            : insideNow!.kind === 'punsch_shop'
+              ? ['Alpine Host', 'Hot Alpine Punsch ready right at the bar!', 1.06]
+              : ['Bank Teller', 'Welcome to Leonida Bank. Keep hands visible.', 0.96];
+      this.speakNpcVoiceline(String(greeting[0]), String(greeting[1]), {
+        pitch: Number(greeting[2]),
+        rate: 1.02,
+        priority: 'normal',
+      });
+    }
+    this.lastInsideBuildingId = nextBldgId;
 
     // Dynamic Weather Progression (Clear -> Rain -> Snow -> Clear)
     if (this.weatherAuto) {
@@ -1793,11 +1887,44 @@ export class ViceEngine {
 
   private updateDrivenVehicle(dt: number, fwd: number, steer: number, boost: boolean): void {
     const v = this.activeVehicle!;
-    const isBoat = v.kind === 'boat';
+    const isBoat = this.isWaterVessel(v.kind);
     const maxSpeed =
-      v.kind === 'supercar' ? 46 : v.kind === 'police' ? 40 : v.kind === 'truck' ? 28 : v.kind === 'swat' ? 33 : 34;
-    const accel = v.kind === 'supercar' ? 30 : v.kind === 'truck' ? 15 : 22;
-    const grip = isBoat ? 2.2 : v.kind === 'supercar' ? 4.4 : 5.2;
+      v.kind === 'formula'
+        ? 58
+        : v.kind === 'racecar'
+          ? 52
+          : v.kind === 'supercar'
+            ? 46
+            : v.kind === 'police'
+              ? 40
+              : v.kind === 'yacht'
+                ? 28
+                : v.kind === 'boat'
+                  ? 36
+                  : v.kind === 'truck'
+                    ? 28
+                    : v.kind === 'swat'
+                      ? 33
+                      : 34;
+    const accel =
+      v.kind === 'formula'
+        ? 38
+        : v.kind === 'racecar'
+          ? 34
+          : v.kind === 'supercar'
+            ? 30
+            : v.kind === 'truck'
+              ? 15
+              : 22;
+    const grip = isBoat
+      ? 2.2
+      : v.kind === 'formula'
+        ? 5.4
+        : v.kind === 'racecar'
+          ? 4.9
+          : v.kind === 'supercar'
+            ? 4.4
+            : 5.2;
 
     const next = stepVehiclePhysics(
       {
@@ -1894,15 +2021,28 @@ export class ViceEngine {
       crosswalkPeds.push({ x: this.playerX, z: this.playerZ });
     }
     const colWorld = this.getActiveCollisionWorld();
+    const px = this.activeVehicle ? this.activeVehicle.x : this.playerX;
+    const pz = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
+    const density = computeTrafficDensityFactor(this.hour, this.elapsed);
     let pursuitIdx = 0;
 
     for (const v of this.vehicles) {
       if (v === this.activeVehicle || v.exploded) continue;
       if (v.crashCooldown > 0) v.crashCooldown = Math.max(0, v.crashCooldown - dt);
 
-      if (v.kind === 'boat') {
+      if (v.isTraffic && !this.isWaterVessel(v.kind) && typeof v.trafficSlotNorm === 'number') {
+        const wantHidden = v.trafficSlotNorm > density.factor;
+        const farFromPlayer = Math.abs(v.x - px) > 95 || Math.abs(v.z - pz) > 95;
+        if (wantHidden !== Boolean(v.trafficHidden) && farFromPlayer) {
+          v.trafficHidden = wantHidden;
+          v.rig.group.visible = !wantHidden;
+        }
+        if (v.trafficHidden) continue;
+      }
+
+      if (this.isWaterVessel(v.kind)) {
         if (v.isTraffic) {
-          v.speed = 9.5;
+          v.speed = v.kind === 'yacht' ? 7.2 : 9.5;
           const dir = v.laneDir ?? 1;
           v.z += dir * v.speed * dt;
           if (v.z > 210) {
@@ -1956,7 +2096,7 @@ export class ViceEngine {
         // Brake only for vehicles ahead in the same lane/direction (never cross-traffic or curb-parked cars)
         let carAhead = false;
         for (const other of this.vehicles) {
-          if (other === v || other.kind === 'boat' || other.exploded) continue;
+          if (other === v || this.isWaterVessel(other.kind) || other.exploded || other.trafficHidden) continue;
           if (other.isTraffic && (other.laneAxis !== axis || other.laneDir !== dir)) continue;
           const along = (axis === 'z' ? other.z - v.z : other.x - v.x) * dir;
           const perp = Math.abs(axis === 'z' ? other.x - v.x : other.z - v.z);
@@ -2016,7 +2156,7 @@ export class ViceEngine {
     // 1. Vehicle-vs-Vehicle Crashes + Explosion Check (ZERO NOCLIP, with damage cooldown!)
     for (let i = 0; i < this.vehicles.length; i++) {
       const a = this.vehicles[i];
-      if (a.kind === 'boat' || a.exploded) continue;
+      if (this.isWaterVessel(a.kind) || a.exploded || a.trafficHidden) continue;
       if (a.crashCooldown > 0) a.crashCooldown = Math.max(0, a.crashCooldown - dt);
       if (Math.abs(a.x - px) > 220 || Math.abs(a.z - pz) > 220) continue;
 
@@ -2025,7 +2165,7 @@ export class ViceEngine {
 
       for (let j = i + 1; j < this.vehicles.length; j++) {
         const b = this.vehicles[j];
-        if (b.kind === 'boat' || b.exploded) continue;
+        if (this.isWaterVessel(b.kind) || b.exploded || b.trafficHidden) continue;
         if (aSpeedSq < 0.01 && b.vx * b.vx + b.vz * b.vz < 0.01 && a !== this.activeVehicle && b !== this.activeVehicle) {
           continue;
         }
@@ -2114,7 +2254,26 @@ export class ViceEngine {
           if (this.staggerTimer <= 0) {
             this.staggerTimer = 0.28;
             ped.staggerTimer = 0.45;
-            if (ped.role === 'gang') ped.hostile = true;
+            if ((ped.voiceCooldown ?? 0) <= 0) {
+              ped.voiceCooldown = 7.0;
+              if (ped.role === 'gang') {
+                ped.hostile = true;
+                this.speakNpcVoiceline(
+                  ped.gangCrew === 'vipers' ? 'Neon Viper' : 'Palm King',
+                  ped.gangCrew === 'vipers' ? 'Hey! Watch who you bump into, homie!' : 'Palm Kings run this block, watch it!',
+                  { pitch: ped.voicePitch, rate: ped.voiceRate, priority: 'normal' },
+                );
+              } else {
+                const lines = ['Hey, watch where you are going!', 'Whoa, easy there pal!', 'Excuse you!'];
+                this.speakNpcVoiceline(
+                  ped.role === 'worker' ? 'Road Worker' : 'Local',
+                  lines[Math.floor(Math.random() * lines.length)],
+                  { pitch: ped.voicePitch, rate: ped.voiceRate, priority: 'normal' },
+                );
+              }
+            } else if (ped.role === 'gang') {
+              ped.hostile = true;
+            }
           }
         }
       }
@@ -2195,6 +2354,7 @@ export class ViceEngine {
   private updatePedestrians(dt: number): void {
     const colWorld = this.getActiveCollisionWorld();
     for (const p of this.pedestrians) {
+      if ((p.voiceCooldown ?? 0) > 0) p.voiceCooldown = Math.max(0, (p.voiceCooldown ?? 0) - dt);
       if (p.hp <= 0) {
         p.rig.bodyPivot.rotation.set(-Math.PI * 0.48, 0, 0);
         if (!p.droppedLoot) {
@@ -2250,6 +2410,14 @@ export class ViceEngine {
           const tracerCol = p.role === 'gang' ? (p.gangCrew === 'vipers' ? '#c026d3' : '#facc15') : '#ef4444';
           this.spawnTracer(p.x, p.y + 1.35, p.z, this.playerX, this.playerY + 1.15, this.playerZ, tracerCol);
           this.damagePlayer(p.role === 'swat' ? 7 : p.role === 'gang' ? 5 : 3, `Shot by ${p.role.toUpperCase()}`);
+          if (p.role === 'gang' && (p.voiceCooldown ?? 0) <= 0 && dist < 24) {
+            p.voiceCooldown = 11.0;
+            this.speakNpcVoiceline(
+              p.gangCrew === 'vipers' ? 'Neon Viper' : 'Palm King',
+              p.gangCrew === 'vipers' ? 'Vipers got you surrounded!' : 'Light him up, boys!',
+              { pitch: p.voicePitch, rate: p.voiceRate, priority: 'normal' },
+            );
+          }
         }
       } else if (p.speed > 0) {
         const dir = p.patrolAxis === 'z' ? (Math.cos(p.yaw) >= 0 ? 1 : -1) : Math.sin(p.yaw) >= 0 ? 1 : -1;
@@ -2264,6 +2432,41 @@ export class ViceEngine {
           continue;
         }
         p.walkPhase += dt * p.speed * 4.5;
+
+        // Ambient pedestrian greetings & reactions when player walks close
+        if (
+          this.ambientVoiceCooldown <= 0 &&
+          (p.voiceCooldown ?? 0) <= 0 &&
+          !this.activeVehicle &&
+          Math.abs(p.x - this.playerX) < 6.5 &&
+          Math.abs(p.z - this.playerZ) < 6.5
+        ) {
+          this.ambientVoiceCooldown = 9.5 + Math.random() * 4;
+          p.voiceCooldown = 20;
+          const armed = this.activeWeapon !== 'unarmed' && this.activeWeapon !== 'knife';
+          const pool = armed
+            ? ['Whoa, keep that weapon down!', 'Hey, take it easy with that gun!']
+            : this.wearingSkis
+              ? ['Wait, why are you wearing skis down here?!', 'Ready to hit Mount Leonida slopes?']
+              : this.weather === 'rain'
+                ? ['Man, this coastal rain is pouring!', 'Careful, streets are flooded out there!']
+                : this.weather === 'snow'
+                  ? ['Snow right on Vice Beach? Unbelievable!', 'Better grab a warm Punsch up top!']
+                  : p.role === 'worker'
+                    ? ['Crew is patching Ocean Drive all week.', 'Watch for LKW trucks unloading ahead!']
+                    : [
+                        'Yo, what a vibe in Vice Coast today!',
+                        'Did you see those GT3 race cars down Ocean Drive?',
+                        'Sunset by Starfish Pier never misses.',
+                        'Watch the crosswalk lights, cars move fast!',
+                      ];
+          const line = pool[Math.floor(Math.random() * pool.length)];
+          this.speakNpcVoiceline(p.role === 'worker' ? 'Road Worker' : 'Vice Local', line, {
+            pitch: p.voicePitch,
+            rate: p.voiceRate,
+            priority: 'low',
+          });
+        }
       } else if (Math.abs(p.x - this.playerX) > 140 || Math.abs(p.z - this.playerZ) > 140) {
         continue;
       }
@@ -2441,6 +2644,17 @@ export class ViceEngine {
         this.damagePlayer(6, 'VCPD Attack Helicopter Gunfire');
       }
     }
+
+    if (this.wantedStars > 0 && this.pursuitVoiceCooldown <= 0) {
+      this.pursuitVoiceCooldown = 12.5;
+      const speaker = this.heliActive ? 'VCPD Air-One' : this.wantedStars >= 3 ? 'SWAT Team' : 'VCPD Officer';
+      const line = this.heliActive
+        ? 'Air-One has visual on suspect! Stay on target!'
+        : this.wantedStars >= 3
+          ? 'SWAT tactical squad moving to box suspect in!'
+          : 'This is VCPD! Pull over and surrender!';
+      this.speakNpcVoiceline(speaker, line, { pitch: 0.9, rate: 1.08, priority: 'normal' });
+    }
   }
 
   private damagePlayer(amount: number, reason: string): void {
@@ -2561,7 +2775,7 @@ export class ViceEngine {
     if (this.wakeEmitAccum >= 0.065) {
       this.wakeEmitAccum = 0;
       for (const v of this.vehicles) {
-        if (v.kind !== 'boat' || Math.abs(v.speed) < 1.5) continue;
+        if (!this.isWaterVessel(v.kind) || Math.abs(v.speed) < 1.5) continue;
         const sternX = v.x - Math.sin(v.yaw) * 3.4;
         const sternZ = v.z - Math.cos(v.yaw) * 3.4;
         const rightX = Math.cos(v.yaw);
@@ -3709,14 +3923,14 @@ export class ViceEngine {
       this.activeVehicle = null;
       this.playerX = v.x - Math.cos(v.yaw) * 2.4;
       this.playerZ = v.z + Math.sin(v.yaw) * 2.4;
-      if (v.kind === 'boat') {
+      if (this.isWaterVessel(v.kind)) {
         this.playerY = waveHeightAt(this.playerX, this.playerZ, this.elapsed) - 0.8;
         this.audio.playSplash();
       } else {
         this.playerY = groundHeightAt(this.playerX, this.playerZ);
       }
       // Bail-Out Dive & Tuck-Roll when jumping from a fast vehicle!
-      if (speed > 5.0 && v.kind !== 'boat') {
+      if (speed > 5.0 && !this.isWaterVessel(v.kind)) {
         this.bailTimer = 0.68;
         this.bailVx = v.vx * 0.55 - Math.cos(v.yaw) * 4.5;
         this.bailVz = v.vz * 0.55 + Math.sin(v.yaw) * 4.5;
@@ -3743,19 +3957,39 @@ export class ViceEngine {
         this.wearingSkis = false;
         this.playerRig.setSkis?.(false);
       }
-      const wasMovingBoat = nearest.kind === 'boat' && nearest.isTraffic;
+      const wasMovingBoat = this.isWaterVessel(nearest.kind) && nearest.isTraffic;
+      const wasTrafficCar = !this.isWaterVessel(nearest.kind) && nearest.isTraffic;
       nearest.isTraffic = false;
       nearest.isPursuit = false;
       this.activeVehicle = nearest;
       this.isSwimming = false;
       if (nearest.kind === 'police' || nearest.kind === 'swat' || wasMovingBoat) {
         this.addWantedHeat(12);
-        if (wasMovingBoat) this.setBanner('Offshore Boat Hijacked!');
+        if (wasMovingBoat) {
+          this.setBanner(nearest.kind === 'yacht' ? 'Cruiser Yacht Hijacked!' : 'Offshore Boat Hijacked!');
+          this.speakNpcVoiceline('Captain', 'Hey! My vessel is being stolen!', { pitch: 0.92, rate: 1.04, priority: 'normal' });
+        }
+      } else if (wasTrafficCar) {
+        this.speakNpcVoiceline('Driver', 'Hey! Someone just took my ride!', { pitch: 1.04, rate: 1.06, priority: 'normal' });
       }
       if (nearest.kind === 'truck' && this.activeQuest?.goalType === 'rob_market_lkw') {
         this.advanceQuest(1);
       }
-      this.audio.speak(`Entered ${nearest.kind === 'boat' ? 'offshore boat' : nearest.kind}`, { priority: 'low' });
+      const enterNames: Record<VehicleKind, string> = {
+        supercar: 'supercar',
+        coupe: 'sport coupe',
+        suv: 'SUV',
+        police: 'police cruiser',
+        boat: 'offshore boat',
+        yacht: 'Marquis cruiser yacht',
+        truck: 'cargo truck',
+        swat: 'SWAT truck',
+        racecar: 'Apex GT3 race car',
+        formula: 'Vortex F1 racer',
+      };
+      if (!wasMovingBoat && !wasTrafficCar) {
+        this.audio.speak(`Entered ${enterNames[nearest.kind]}`, { priority: 'low' });
+      }
       this.audio.playClick();
       this.emitHud();
     }
@@ -3768,34 +4002,38 @@ export class ViceEngine {
       this.wearingSkis = false;
       this.playerRig.setSkis?.(false);
     }
-    if (kind === 'boat') {
+    if (this.isWaterVessel(kind)) {
       const bx = Math.max(158, this.playerX + 12);
       const bz = this.playerZ;
       const by = waveHeightAt(bx, bz, this.elapsed);
       const boat = this.spawnActiveVehicle({
-        id: `spawn-boat-${Date.now()}`,
-        kind: 'boat',
+        id: `spawn-${kind}-${Date.now()}`,
+        kind,
         x: bx,
         y: by,
         z: bz,
         yaw: Math.PI / 2,
-        bodyColor: '#f8fafc',
+        bodyColor: kind === 'yacht' ? '#ffffff' : '#f8fafc',
         isTraffic: false,
         isPursuit: false,
       });
       this.activeVehicle = boat;
-      this.audio.speak('Boat delivered to bay', { priority: 'normal' });
+      const msg = kind === 'yacht' ? 'Marquis Cruiser Yacht delivered to bay!' : 'Squalo Offshore Boat delivered to bay!';
+      this.setBanner(msg);
+      this.audio.speak(kind === 'yacht' ? 'Cruiser yacht delivered to bay' : 'Boat delivered to bay', { priority: 'normal' });
       this.emitHud();
       return;
     }
 
-    const colorMap: Record<Exclude<VehicleKind, 'boat'>, string> = {
+    const colorMap: Record<Exclude<VehicleKind, 'boat' | 'yacht'>, string> = {
       supercar: '#ec4899',
       coupe: '#f59e0b',
       suv: '#06b6d4',
       police: '#18181b',
       truck: '#0f766e',
       swat: '#0f172a',
+      racecar: '#e11d48',
+      formula: '#dc2626',
     };
     const sx = Math.min(82, this.playerX + Math.sin(this.playerYaw) * 4.5);
     const sz = Math.min(200, this.playerZ + Math.cos(this.playerYaw) * 4.5);
@@ -3812,7 +4050,18 @@ export class ViceEngine {
       isPursuit: false,
     });
     this.activeVehicle = car;
-    this.audio.speak(`Delivered ${kind}`, { priority: 'normal' });
+    const labelMap: Record<Exclude<VehicleKind, 'boat' | 'yacht'>, string> = {
+      supercar: 'Vice GT Supercar',
+      coupe: 'Veloce Sport Coupe',
+      suv: 'Patriot 4x4 SUV',
+      police: 'VCPD Police Cruiser',
+      truck: 'Cargo LKW Truck',
+      swat: 'VCPD SWAT Armored',
+      racecar: 'Apex GT3 Race Car',
+      formula: 'Vortex F1 Racer',
+    };
+    this.setBanner(`${labelMap[kind]} Delivered!`);
+    this.audio.speak(`Delivered ${labelMap[kind]}`, { priority: 'normal' });
     this.emitHud();
   }
 
@@ -4064,33 +4313,42 @@ export class ViceEngine {
     );
 
     const vehicleLabel = (k: VehicleKind): string =>
-      k === 'supercar'
-        ? 'Cheetah V12'
-        : k === 'police'
-          ? 'VCPD Interceptor'
-          : k === 'swat'
-            ? 'SWAT Enforcer'
-            : k === 'truck'
-              ? 'LKW Heavy Cargo'
-              : k === 'coupe'
-                ? 'Dominator GT'
-                : k === 'suv'
-                  ? 'Patriot LX'
-                  : 'Squalo Offshore';
+      k === 'formula'
+        ? 'Vortex F1 Racer'
+        : k === 'racecar'
+          ? 'Apex GT3 Race Car'
+          : k === 'supercar'
+            ? 'Cheetah V12'
+            : k === 'police'
+              ? 'VCPD Interceptor'
+              : k === 'swat'
+                ? 'SWAT Enforcer'
+                : k === 'truck'
+                  ? 'LKW Heavy Cargo'
+                  : k === 'coupe'
+                    ? 'Dominator GT'
+                    : k === 'suv'
+                      ? 'Patriot LX'
+                      : k === 'yacht'
+                        ? 'Marquis Yacht'
+                        : 'Squalo Offshore';
 
-    const entities = this.vehicles.slice(0, 32).map((v) => ({
-      x: v.x,
-      z: v.z,
-      kind: (v.kind === 'boat'
-        ? 'boat'
-        : v.kind === 'police'
-          ? 'police'
-          : v.kind === 'truck'
-            ? 'truck'
-            : v.kind === 'swat'
-              ? 'swat'
-              : 'car') as 'car' | 'boat' | 'police' | 'truck' | 'swat' | 'heli' | 'gang',
-    }));
+    const entities = this.vehicles
+      .filter((v) => !v.trafficHidden)
+      .slice(0, 36)
+      .map((v) => ({
+        x: v.x,
+        z: v.z,
+        kind: (this.isWaterVessel(v.kind)
+          ? 'boat'
+          : v.kind === 'police'
+            ? 'police'
+            : v.kind === 'truck'
+              ? 'truck'
+              : v.kind === 'swat'
+                ? 'swat'
+                : 'car') as 'car' | 'boat' | 'police' | 'truck' | 'swat' | 'heli' | 'gang',
+      }));
     for (const p of this.pedestrians) {
       if (p.role === 'gang' && p.hp > 0) entities.push({ x: p.x, z: p.z, kind: 'gang' });
     }
@@ -4140,7 +4398,7 @@ export class ViceEngine {
       nearPrompt: nearestSt
         ? nearestSt.label
         : nearestVeh
-          ? `Press [F] to ${nearestVeh.kind === 'boat' ? 'steal' : 'enter'} ${vehicleLabel(nearestVeh.kind)}`
+          ? `Press [F] to ${this.isWaterVessel(nearestVeh.kind) ? 'steal' : 'enter'} ${vehicleLabel(nearestVeh.kind)}`
           : null,
       nearStationKind: nearestSt ? nearestSt.kind : null,
       nearStationLabel: nearestSt ? nearestSt.label : null,
@@ -4162,6 +4420,7 @@ export class ViceEngine {
       questProgress: this.questProgress,
       questCompletedIds: [...this.questCompletedIds],
       statusBanner: this.statusBanner,
+      npcSubtitle: this.npcSubtitle,
       welcomeSignBanner: this.welcomeSignBanner,
       missionPassedInfo: this.missionPassedInfo,
       wastedReason: this.wastedReason,

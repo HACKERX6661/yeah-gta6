@@ -307,7 +307,15 @@ export const GameHud: React.FC<GameHudProps> = ({
           <Minimap hud={hud} world={world} />
         </div>
 
-        <div className="flex-1 flex flex-col items-center justify-end pb-1 min-w-0">
+        <div className="flex-1 flex flex-col items-center justify-end gap-1.5 pb-1 min-w-0">
+          {hud.npcSubtitle && (
+            <div
+              data-testid="npc-subtitle"
+              className="px-3 py-1 bg-slate-950/90 border border-sky-400/60 text-[11px] font-mono text-slate-100 rounded shadow-lg max-w-md text-center"
+            >
+              <span className="text-sky-300 font-bold">{hud.npcSubtitle.speaker}:</span> &ldquo;{hud.npcSubtitle.text}&rdquo;
+            </div>
+          )}
           {hud.nearPrompt &&
             (hud.nearStationKind ? (
               <button

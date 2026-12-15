@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import {
   CrosswalkSpec,
   EnterableBuildingSpec,
+  FaceStyle,
+  FacialHairStyle,
   GondolaSpec,
+  HairStyle,
   HouseLotSpec,
   NpcRole,
   PhysicsPropSpec,
   RoadSegment,
+  ShirtPattern,
   StreetLampSpec,
   TrafficSignalSpec,
   TreeSpec,
@@ -14,7 +18,13 @@ import {
   WeaponId,
   WelcomeSignSpec,
 } from './types';
-import { createRoadSignTexture, WorldTexturePack } from './textures';
+import {
+  createRoadSignTexture,
+  getCachedFaceTexture,
+  getCachedRaceLiveryTexture,
+  getCachedShirtTexture,
+  WorldTexturePack,
+} from './textures';
 import { computeGondolaPose, gondolaCablePointAt } from './physics';
 import { isOnRoad } from './worldGen';
 
@@ -127,6 +137,11 @@ export function buildHumanGroup(opts: {
   skinTone: string;
   hairColor: string;
   hasHat: boolean;
+  faceStyle?: FaceStyle;
+  facialHair?: FacialHairStyle;
+  shirtPattern?: ShirtPattern;
+  hairStyle?: HairStyle;
+  eyeColor?: string;
 }): HumanRig {
   const role = opts.role ?? 'civilian';
   const group = new THREE.Group();
@@ -136,7 +151,39 @@ export function buildHumanGroup(opts: {
 
   const skinMat = sStdMat(opts.skinTone, 0.65);
   const shirtColor = role === 'swat' ? '#111827' : role === 'police' ? '#1e3a8a' : opts.shirtColor;
-  const shirtMat = sStdMat(shirtColor, 0.72);
+  const shirtPattern: ShirtPattern =
+    role === 'swat' || role === 'police' ? 'solid' : opts.shirtPattern ?? 'solid';
+  const shirtMat = sharedMat(`shirt:${shirtColor}:${shirtPattern}`, () => {
+    const tex = getCachedShirtTexture(shirtColor, shirtPattern);
+    return new THREE.MeshStandardMaterial({
+      color: tex ? '#ffffff' : shirtColor,
+      map: tex ?? undefined,
+      roughness: 0.72,
+    });
+  });
+
+  const faceStyle: FaceStyle =
+    opts.faceStyle ?? (role === 'gang' ? 'shades' : role === 'police' ? 'serious' : 'smile');
+  const facialHair: FacialHairStyle = opts.facialHair ?? 'none';
+  const eyeColor = opts.eyeColor ?? '#3b82f6';
+  const faceMat = sharedMat(
+    `face:${opts.skinTone}:${faceStyle}:${facialHair}:${eyeColor}:${opts.hairColor}`,
+    () => {
+      const tex = getCachedFaceTexture({
+        skinTone: opts.skinTone,
+        faceStyle,
+        facialHair,
+        eyeColor,
+        hairColor: opts.hairColor,
+      });
+      return new THREE.MeshStandardMaterial({
+        color: tex ? '#ffffff' : opts.skinTone,
+        map: tex ?? undefined,
+        roughness: 0.62,
+      });
+    },
+  );
+
   const pantsMat = sStdMat(role === 'swat' ? '#0f172a' : opts.pantsColor, 0.8);
   const shoeMat = sStdMat('#18181b', 0.6);
   const hairMat = sStdMat(opts.hairColor, 0.75);
@@ -181,7 +228,12 @@ export function buildHumanGroup(opts: {
   neck.position.y = 1.46 + yOff;
   bodyPivot.add(neck);
 
-  const head = new THREE.Mesh(sSphere(0.145, 12, 10), skinMat);
+  // phiStart = -PI/2 centers U=0.5 directly on +Z (face front!)
+  const headGeo = sharedGeo(
+    'human:headFrontSphere',
+    () => new THREE.SphereGeometry(0.145, 14, 12, -Math.PI / 2, Math.PI * 2),
+  );
+  const head = new THREE.Mesh(headGeo, faceMat);
   head.position.y = 1.62 + yOff;
   head.castShadow = true;
   bodyPivot.add(head);
@@ -192,16 +244,16 @@ export function buildHumanGroup(opts: {
       sharedGeo('human:helmetCap', () => new THREE.SphereGeometry(0.162, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56)),
       helmetMat,
     );
-    helmet.position.y = 1.64 + yOff;
+    helmet.position.y = 1.65 + yOff;
     const brim = new THREE.Mesh(sCyl(0.19, 0.19, 0.025, 10), helmetMat);
-    brim.position.y = 1.64 + yOff;
+    brim.position.y = 1.66 + yOff;
     bodyPivot.add(helmet, brim);
   } else if (role === 'swat') {
     const tacHelmet = new THREE.Mesh(
       sharedGeo('human:tacHelmet', () => new THREE.SphereGeometry(0.168, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62)),
       sStdMat('#0f172a', 0.45),
     );
-    tacHelmet.position.y = 1.64 + yOff;
+    tacHelmet.position.y = 1.65 + yOff;
     const visorColor = opts.isSeekChaser ? '#ef4444' : '#38bdf8';
     const visorEmissive = opts.isSeekChaser ? '#ff1f5a' : '#0284c7';
     const visor = new THREE.Mesh(
@@ -217,25 +269,58 @@ export function buildHumanGroup(opts: {
     visor.position.set(0, 1.63 + yOff, 0.13);
     bodyPivot.add(tacHelmet, visor);
   } else {
-    const hair = new THREE.Mesh(
-      sharedGeo('human:hairCap', () => new THREE.SphereGeometry(0.152, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56)),
-      hairMat,
-    );
-    hair.position.y = 1.63 + yOff;
-    bodyPivot.add(hair);
+    const hairStyle = opts.hairStyle ?? 'short';
+    if (hairStyle === 'afro') {
+      const afro = new THREE.Mesh(
+        sharedGeo('human:hairAfro', () => new THREE.SphereGeometry(0.185, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65)),
+        hairMat,
+      );
+      afro.position.set(0, 1.66 + yOff, -0.02);
+      bodyPivot.add(afro);
+    } else if (hairStyle === 'mohawk') {
+      const crest = new THREE.Mesh(sBox(0.06, 0.11, 0.24), hairMat);
+      crest.position.set(0, 1.77 + yOff, -0.01);
+      bodyPivot.add(crest);
+    } else if (hairStyle === 'bob') {
+      const cap = new THREE.Mesh(
+        sharedGeo('human:hairCap', () => new THREE.SphereGeometry(0.154, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.52)),
+        hairMat,
+      );
+      cap.position.y = 1.64 + yOff;
+      const backHair = new THREE.Mesh(sBox(0.26, 0.22, 0.14), hairMat);
+      backHair.position.set(0, 1.56 + yOff, -0.09);
+      bodyPivot.add(cap, backHair);
+    } else {
+      const hair = new THREE.Mesh(
+        sharedGeo('human:hairCap', () => new THREE.SphereGeometry(0.152, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.48)),
+        hairMat,
+      );
+      hair.position.set(0, 1.65 + yOff, -0.01);
+      bodyPivot.add(hair);
+      if (hairStyle === 'parted') {
+        const swoop = new THREE.Mesh(sBox(0.14, 0.05, 0.12), hairMat);
+        swoop.position.set(0.04, 1.74 + yOff, 0.08);
+        bodyPivot.add(swoop);
+      }
+    }
 
     if (role === 'gang') {
       const band = new THREE.Mesh(
         sCyl(0.156, 0.156, 0.07, 10),
         sStdMat(opts.gangCrew === 'vipers' ? '#a855f7' : '#eab308', 0.6),
       );
-      band.position.y = 1.66 + yOff;
+      band.position.y = 1.68 + yOff;
       bodyPivot.add(band);
     } else if (opts.hasHat || role === 'police') {
       const capMat = sStdMat(role === 'police' ? '#1e3a8a' : opts.shirtColor, 0.6);
+      const crown = new THREE.Mesh(
+        sharedGeo('human:capCrown', () => new THREE.SphereGeometry(0.158, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.48)),
+        capMat,
+      );
+      crown.position.y = 1.66 + yOff;
       const brim = new THREE.Mesh(sBox(0.24, 0.025, 0.16), capMat);
-      brim.position.set(0, 1.69 + yOff, 0.12);
-      bodyPivot.add(brim);
+      brim.position.set(0, 1.7 + yOff, 0.12);
+      bodyPivot.add(crown, brim);
     }
   }
 
@@ -358,68 +443,108 @@ export function buildVehicleGroup(kind: VehicleKind, bodyColor: string): Vehicle
     roughness: 0.25,
   });
 
-  if (kind === 'boat') {
+  if (kind === 'boat' || kind === 'yacht') {
+    const isYacht = kind === 'yacht';
     const hullShape = new THREE.Shape();
-    hullShape.moveTo(-1.35, -3.1);
-    hullShape.lineTo(1.35, -3.1);
-    hullShape.lineTo(1.48, 0.8);
-    hullShape.lineTo(0, 3.6);
-    hullShape.lineTo(-1.48, 0.8);
-    hullShape.closePath();
+    if (isYacht) {
+      hullShape.moveTo(-1.75, -4.4);
+      hullShape.lineTo(1.75, -4.4);
+      hullShape.lineTo(1.92, 1.4);
+      hullShape.lineTo(0, 5.1);
+      hullShape.lineTo(-1.92, 1.4);
+      hullShape.closePath();
+    } else {
+      hullShape.moveTo(-1.35, -3.1);
+      hullShape.lineTo(1.35, -3.1);
+      hullShape.lineTo(1.48, 0.8);
+      hullShape.lineTo(0, 3.6);
+      hullShape.lineTo(-1.48, 0.8);
+      hullShape.closePath();
+    }
 
     const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
-      depth: 0.82,
+      depth: isYacht ? 1.15 : 0.82,
       bevelEnabled: true,
-      bevelThickness: 0.16,
-      bevelSize: 0.14,
+      bevelThickness: 0.18,
+      bevelSize: 0.16,
       bevelSegments: 2,
     });
     hullGeo.rotateX(Math.PI / 2);
 
-    const hullMat = new THREE.MeshPhysicalMaterial({
+    const hullMat = new THREE.MeshStandardMaterial({
       color: bodyColor,
-      metalness: 0.28,
-      roughness: 0.22,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+      metalness: 0.3,
+      roughness: 0.24,
     });
     const hull = new THREE.Mesh(hullGeo, hullMat);
-    hull.position.y = 0.42;
+    hull.position.y = isYacht ? 0.62 : 0.42;
     hull.castShadow = true;
     chassisPivot.add(hull);
 
     const deck = new THREE.Mesh(
-      new THREE.BoxGeometry(2.15, 0.12, 4.1),
-      new THREE.MeshStandardMaterial({ color: '#92623a', roughness: 0.68 }),
+      sBox(isYacht ? 2.95 : 2.15, 0.12, isYacht ? 6.8 : 4.1),
+      sStdMat('#92623a', 0.68),
     );
-    deck.position.set(0, 0.56, -0.35);
+    deck.position.set(0, isYacht ? 0.78 : 0.56, isYacht ? -0.45 : -0.35);
     chassisPivot.add(deck);
 
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: '#0f172a',
-      metalness: 0.2,
-      roughness: 0.06,
-      clearcoat: 1.0,
-      transparent: true,
-      opacity: 0.84,
-    });
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.52, 0.12), glassMat);
-    windshield.position.set(0, 0.92, 0.95);
-    windshield.rotation.x = -0.45;
-    chassisPivot.add(windshield);
+    const glassMat = sStdMat('#0f172a', 0.08, 0.25);
 
-    const consoleMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 0.58, 0.75),
-      new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35 }),
-    );
-    consoleMesh.position.set(0, 0.84, 0.35);
-    chassisPivot.add(consoleMesh);
+    if (isYacht) {
+      const cabinSuper = new THREE.Mesh(sBox(2.65, 1.05, 3.3), sStdMat('#f8fafc', 0.28));
+      cabinSuper.position.set(0, 1.32, 0.15);
+      chassisPivot.add(cabinSuper);
 
-    const motorMat = new THREE.MeshStandardMaterial({ color: '#18181b', metalness: 0.6, roughness: 0.35 });
-    for (const mx of [-0.52, 0.52]) {
-      const motor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.78, 0.46), motorMat);
-      motor.position.set(mx, 0.55, -3.28);
-      chassisPivot.add(motor);
+      const bridgeGlass = new THREE.Mesh(sBox(2.72, 0.52, 2.75), glassMat);
+      bridgeGlass.position.set(0, 1.44, 0.35);
+      chassisPivot.add(bridgeGlass);
+
+      const flyRoof = new THREE.Mesh(sBox(2.4, 0.12, 2.5), sStdMat('#e2e8f0', 0.3));
+      flyRoof.position.set(0, 1.9, -0.05);
+      chassisPivot.add(flyRoof);
+
+      // Radar arch + sun loungers + chrome rails
+      const arch = new THREE.Mesh(sBox(2.55, 0.68, 0.26), sStdMat('#f8fafc', 0.25));
+      arch.position.set(0, 2.25, -0.95);
+      chassisPivot.add(arch);
+
+      const radar = new THREE.Mesh(sCyl(0.28, 0.28, 0.16, 10), sStdMat('#e2e8f0', 0.3));
+      radar.position.set(0, 2.66, -0.95);
+      chassisPivot.add(radar);
+
+      const lounger = new THREE.Mesh(sBox(1.8, 0.22, 1.45), sStdMat('#f1f5f9', 0.5));
+      lounger.position.set(0, 0.96, 2.7);
+      chassisPivot.add(lounger);
+
+      const swimPlatform = new THREE.Mesh(sBox(2.9, 0.18, 0.75), sStdMat('#92623a', 0.7));
+      swimPlatform.position.set(0, 0.36, -4.65);
+      chassisPivot.add(swimPlatform);
+
+      for (const nx of [-0.95, 0.95]) {
+        const rail = new THREE.Mesh(sBox(0.06, 0.22, 2.4), sStdMat('#e2e8f0', 0.2, 0.8));
+        rail.position.set(nx, 1.0, 2.8);
+        chassisPivot.add(rail);
+      }
+    } else {
+      const windshield = new THREE.Mesh(sBox(2.1, 0.52, 0.12), glassMat);
+      windshield.position.set(0, 0.92, 0.95);
+      windshield.rotation.x = -0.45;
+      chassisPivot.add(windshield);
+
+      const consoleMesh = new THREE.Mesh(sBox(1.1, 0.58, 0.75), sStdMat('#f8fafc', 0.35));
+      consoleMesh.position.set(0, 0.84, 0.35);
+      chassisPivot.add(consoleMesh);
+
+      const stripe = new THREE.Mesh(sBox(2.2, 0.12, 3.8), sStdMat('#0f172a', 0.35));
+      stripe.position.set(0, 0.54, -0.6);
+      chassisPivot.add(stripe);
+
+      const motorMat = sStdMat('#18181b', 0.35, 0.6);
+      for (const mx of [-0.52, 0.52]) {
+        const motor = new THREE.Mesh(sBox(0.38, 0.78, 0.46), motorMat);
+        motor.position.set(mx, 0.55, -3.28);
+        chassisPivot.add(motor);
+      }
     }
 
     return { group, chassisPivot, wheels, headlightMat, taillightMat, lightbarMat: null };
@@ -567,6 +692,217 @@ export function buildVehicleGroup(kind: VehicleKind, bodyColor: string): Vehicle
     return { group, chassisPivot, wheels, headlightMat, taillightMat, lightbarMat };
   }
 
+  if (kind === 'formula') {
+    // Detailed Open-Wheel Vortex F1 Race Car (front wing, needle nose, halo, sidepods, rear wing, exposed slicks)
+    const wheelR = 0.36;
+    const liveryTex = getCachedRaceLiveryTexture(bodyColor, '#facc15', '01');
+    const raceMat = new THREE.MeshStandardMaterial({
+      color: liveryTex ? '#ffffff' : bodyColor,
+      map: liveryTex ?? undefined,
+      metalness: 0.45,
+      roughness: 0.22,
+    });
+    const carbonMat = sStdMat('#111827', 0.4, 0.35);
+    const brakeMat = sStdMat('#ef4444', 0.3, 0.4);
+    const goldRimMat = sStdMat('#fbbf24', 0.2, 0.85);
+
+    const floorPlank = new THREE.Mesh(sBox(1.88, 0.08, 4.7), carbonMat);
+    floorPlank.position.set(0, 0.18, -0.05);
+    chassisPivot.add(floorPlank);
+
+    const monocoque = new THREE.Mesh(sBox(0.76, 0.44, 3.5), raceMat);
+    monocoque.position.set(0, 0.42, 0.15);
+    monocoque.castShadow = true;
+    chassisPivot.add(monocoque);
+
+    const nose = new THREE.Mesh(sBox(0.46, 0.26, 1.35), raceMat);
+    nose.position.set(0, 0.34, 2.25);
+    nose.rotation.x = 0.09;
+    chassisPivot.add(nose);
+
+    const frontWing = new THREE.Mesh(sBox(2.15, 0.07, 0.58), carbonMat);
+    frontWing.position.set(0, 0.2, 2.65);
+    chassisPivot.add(frontWing);
+    for (const ex of [-1.06, 1.06]) {
+      const endplate = new THREE.Mesh(sBox(0.06, 0.26, 0.64), raceMat);
+      endplate.position.set(ex, 0.29, 2.65);
+      chassisPivot.add(endplate);
+    }
+
+    for (const sx of [-0.66, 0.66]) {
+      const sidepod = new THREE.Mesh(sBox(0.56, 0.38, 2.1), raceMat);
+      sidepod.position.set(sx, 0.38, -0.35);
+      chassisPivot.add(sidepod);
+      const barge = new THREE.Mesh(sBox(0.08, 0.28, 0.65), carbonMat);
+      barge.position.set(sx * 1.15, 0.35, 0.9);
+      chassisPivot.add(barge);
+    }
+
+    const airbox = new THREE.Mesh(sBox(0.42, 0.42, 1.25), raceMat);
+    airbox.position.set(0, 0.78, -0.75);
+    chassisPivot.add(airbox);
+
+    // Driver helmet & safety Halo
+    const helmet = new THREE.Mesh(sSphere(0.18, 10, 8), sStdMat('#f43f5e', 0.2));
+    helmet.position.set(0, 0.66, 0.15);
+    const halo = new THREE.Mesh(sBox(0.56, 0.06, 0.64), carbonMat);
+    halo.position.set(0, 0.82, 0.25);
+    chassisPivot.add(helmet, halo);
+
+    // Tall rear aero wing + rain light
+    const rearWing = new THREE.Mesh(sBox(1.85, 0.08, 0.48), carbonMat);
+    rearWing.position.set(0, 1.02, -2.35);
+    const rearBeam = new THREE.Mesh(sBox(1.45, 0.06, 0.24), raceMat);
+    rearBeam.position.set(0, 0.72, -2.35);
+    for (const ex of [-0.91, 0.91]) {
+      const ep = new THREE.Mesh(sBox(0.06, 0.56, 0.56), raceMat);
+      ep.position.set(ex, 0.84, -2.35);
+      chassisPivot.add(ep);
+    }
+    const rainLight = new THREE.Mesh(sBox(0.14, 0.14, 0.08), taillightMat);
+    rainLight.position.set(0, 0.42, -2.42);
+    chassisPivot.add(rearWing, rearBeam, rainLight);
+
+    // Suspension wishbones + exposed wide racing slick tires
+    for (const wz of [1.65, -1.65]) {
+      const axle = new THREE.Mesh(sBox(1.92, 0.06, 0.12), carbonMat);
+      axle.position.set(0, wheelR, wz);
+      chassisPivot.add(axle);
+    }
+
+    const fTireGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.34, 16);
+    fTireGeo.rotateZ(Math.PI / 2);
+    const fRimGeo = new THREE.CylinderGeometry(wheelR * 0.6, wheelR * 0.6, 0.36, 10);
+    fRimGeo.rotateZ(Math.PI / 2);
+    const caliperGeo = sBox(0.12, 0.16, 0.16);
+    for (const [wx, wz] of [
+      [-1.02, 1.65],
+      [1.02, 1.65],
+      [-1.06, -1.65],
+      [1.06, -1.65],
+    ]) {
+      const wp = new THREE.Group();
+      wp.position.set(wx, wheelR, wz);
+      const spoke1 = new THREE.Mesh(sBox(0.37, 0.06, 0.38), goldRimMat);
+      const spoke2 = new THREE.Mesh(sBox(0.37, 0.38, 0.06), goldRimMat);
+      const caliper = new THREE.Mesh(caliperGeo, brakeMat);
+      caliper.position.x = wx < 0 ? 0.14 : -0.14;
+      wp.add(new THREE.Mesh(fTireGeo, tireMat), new THREE.Mesh(fRimGeo, trimMat), spoke1, spoke2, caliper);
+      group.add(wp);
+      wheels.push(wp);
+    }
+    return { group, chassisPivot, wheels, headlightMat, taillightMat, lightbarMat: null };
+  }
+
+  if (kind === 'racecar') {
+    // Detailed Widebody Apex GT3 Race Car (racing livery, carbon splitter, roll cage, swan-neck wing, diffuser, twin exhausts)
+    const bodyW = 2.12;
+    const bodyL = 4.72;
+    const chassisH = 0.48;
+    const chassisBaseY = 0.28;
+    const wheelRadius = 0.36;
+
+    const liveryTex = getCachedRaceLiveryTexture(bodyColor, '#f8fafc', '24');
+    const racePaintMat = new THREE.MeshStandardMaterial({
+      color: liveryTex ? '#ffffff' : bodyColor,
+      map: liveryTex ?? undefined,
+      metalness: 0.42,
+      roughness: 0.2,
+    });
+    const carbonMat = sStdMat('#0f172a', 0.42, 0.32);
+    const brakeMat = sStdMat('#ef4444', 0.3, 0.45);
+    const goldRimMat = sStdMat('#eab308', 0.22, 0.85);
+
+    const chassis = new THREE.Mesh(sBox(bodyW, chassisH, bodyL), racePaintMat);
+    chassis.position.y = chassisBaseY + chassisH * 0.5;
+    chassis.castShadow = true;
+    chassisPivot.add(chassis);
+
+    // Wide aero front splitter + side skirts + rear diffuser
+    const splitter = new THREE.Mesh(sBox(bodyW + 0.18, 0.07, 0.56), carbonMat);
+    splitter.position.set(0, 0.22, bodyL * 0.5 + 0.1);
+    chassisPivot.add(splitter);
+
+    for (const sx of [-bodyW * 0.52, bodyW * 0.52]) {
+      const skirt = new THREE.Mesh(sBox(0.12, 0.12, 2.7), carbonMat);
+      skirt.position.set(sx, 0.24, 0);
+      chassisPivot.add(skirt);
+    }
+
+    const diffuser = new THREE.Mesh(sBox(bodyW * 0.9, 0.18, 0.36), carbonMat);
+    diffuser.position.set(0, 0.26, -bodyL * 0.5 - 0.04);
+    chassisPivot.add(diffuser);
+
+    // Hood cooling scoop & sloped cockpit + roll cage + roof air scoop
+    const hoodVent = new THREE.Mesh(sBox(0.75, 0.06, 0.65), carbonMat);
+    hoodVent.position.set(0, chassisBaseY + chassisH + 0.02, 1.32);
+    chassisPivot.add(hoodVent);
+
+    const cabin = new THREE.Mesh(sBox(1.66, 0.4, 1.95), glassMat);
+    cabin.position.set(0, chassisBaseY + chassisH + 0.18, -0.15);
+    cabin.castShadow = true;
+    chassisPivot.add(cabin);
+
+    const roof = new THREE.Mesh(sBox(1.58, 0.08, 1.65), racePaintMat);
+    roof.position.set(0, cabin.position.y + 0.22, -0.18);
+    const roofScoop = new THREE.Mesh(sBox(0.42, 0.12, 0.56), carbonMat);
+    roofScoop.position.set(0, roof.position.y + 0.09, -0.25);
+    chassisPivot.add(roof, roofScoop);
+
+    // Swan-neck carbon GT rear wing + endplates
+    const wing = new THREE.Mesh(sBox(bodyW + 0.24, 0.07, 0.42), carbonMat);
+    wing.position.set(0, chassisBaseY + chassisH + 0.44, -bodyL * 0.47);
+    chassisPivot.add(wing);
+    for (const ex of [-(bodyW * 0.5 + 0.12), bodyW * 0.5 + 0.12]) {
+      const ep = new THREE.Mesh(sBox(0.05, 0.26, 0.48), racePaintMat);
+      ep.position.set(ex, wing.position.y - 0.04, wing.position.z);
+      chassisPivot.add(ep);
+    }
+    for (const sx of [-0.52, 0.52]) {
+      const strut = new THREE.Mesh(sBox(0.07, 0.44, 0.14), carbonMat);
+      strut.position.set(sx, chassisBaseY + chassisH + 0.22, -bodyL * 0.45);
+      chassisPivot.add(strut);
+    }
+
+    // Twin titanium exhaust pipes + full-width LED tail light bar + LED headlights
+    for (const ex of [-0.46, 0.46]) {
+      const pipe = new THREE.Mesh(sCyl(0.07, 0.07, 0.24, 8), rimMat);
+      pipe.rotation.x = Math.PI / 2;
+      pipe.position.set(ex, 0.28, -bodyL * 0.5 - 0.14);
+      chassisPivot.add(pipe);
+    }
+    for (const sx of [-0.74, 0.74]) {
+      const hl = new THREE.Mesh(sBox(0.42, 0.12, 0.08), headlightMat);
+      hl.position.set(sx, chassisBaseY + chassisH * 0.52, bodyL * 0.5 + 0.02);
+      chassisPivot.add(hl);
+    }
+    const ledTailStrip = new THREE.Mesh(sBox(bodyW * 0.88, 0.1, 0.08), taillightMat);
+    ledTailStrip.position.set(0, chassisBaseY + chassisH * 0.62, -bodyL * 0.5 - 0.02);
+    chassisPivot.add(ledTailStrip);
+
+    const tireGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.32, 16);
+    tireGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(wheelRadius * 0.64, wheelRadius * 0.64, 0.33, 12);
+    rimGeo.rotateZ(Math.PI / 2);
+    for (const [wx, wz] of [
+      [-bodyW * 0.48, bodyL * 0.31],
+      [bodyW * 0.48, bodyL * 0.31],
+      [-bodyW * 0.48, -bodyL * 0.31],
+      [bodyW * 0.48, -bodyL * 0.31],
+    ]) {
+      const wPivot = new THREE.Group();
+      wPivot.position.set(wx, wheelRadius, wz);
+      const spoke1 = new THREE.Mesh(sBox(0.35, 0.06, 0.42), goldRimMat);
+      const spoke2 = new THREE.Mesh(sBox(0.35, 0.42, 0.06), goldRimMat);
+      const caliper = new THREE.Mesh(sBox(0.1, 0.15, 0.15), brakeMat);
+      caliper.position.x = wx < 0 ? 0.12 : -0.12;
+      wPivot.add(new THREE.Mesh(tireGeo, tireMat), new THREE.Mesh(rimGeo, trimMat), spoke1, spoke2, caliper);
+      group.add(wPivot);
+      wheels.push(wPivot);
+    }
+    return { group, chassisPivot, wheels, headlightMat, taillightMat, lightbarMat: null };
+  }
+
   // Standard Cars: supercar, coupe, suv, police
   const isSuv = kind === 'suv';
   const isSuper = kind === 'supercar';
@@ -606,11 +942,13 @@ export function buildVehicleGroup(kind: VehicleKind, bodyColor: string): Vehicle
   chassisPivot.add(roof);
 
   if (isSuper) {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.95, 0.06, 0.34), trimMat);
-    wing.position.set(0, chassisBaseY + chassisH + 0.22, -bodyL * 0.46);
-    chassisPivot.add(wing);
+    const splitter = new THREE.Mesh(sBox(bodyW + 0.08, 0.06, 0.34), trimMat);
+    splitter.position.set(0, chassisBaseY - 0.04, bodyL * 0.5 + 0.04);
+    const wing = new THREE.Mesh(sBox(bodyW * 0.98, 0.06, 0.34), trimMat);
+    wing.position.set(0, chassisBaseY + chassisH + 0.24, -bodyL * 0.46);
+    chassisPivot.add(splitter, wing);
     for (const sx of [-0.55, 0.55]) {
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.14), trimMat);
+      const strut = new THREE.Mesh(sBox(0.08, 0.22, 0.14), trimMat);
       strut.position.set(sx, chassisBaseY + chassisH + 0.11, -bodyL * 0.46);
       chassisPivot.add(strut);
     }

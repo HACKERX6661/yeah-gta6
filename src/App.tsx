@@ -66,6 +66,7 @@ const INITIAL_HUD: HudSnapshot = {
   questProgress: 0,
   questCompletedIds: [],
   statusBanner: null,
+  npcSubtitle: null,
   welcomeSignBanner: null,
   missionPassedInfo: null,
   wastedReason: null,

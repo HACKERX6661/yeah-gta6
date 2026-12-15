@@ -277,18 +277,21 @@ export const VicePhone: React.FC<VicePhoneProps> = ({
         {app === 'garage' && (
           <>
             <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-              Instant Vehicle Delivery
+              Instant Vehicle &amp; Boat Delivery
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 max-h-[250px] overflow-y-auto pr-0.5">
               {(
                 [
+                  { kind: 'racecar', label: 'Apex GT3 Race Car', badge: 'GT3' },
+                  { kind: 'formula', label: 'Vortex F1 Racer', badge: 'F1' },
                   { kind: 'supercar', label: 'Cheetah V12 Supercar', badge: 'Fast' },
                   { kind: 'coupe', label: 'Dominator GT Coupe', badge: 'Muscle' },
                   { kind: 'suv', label: 'Patriot LX 4x4', badge: 'SUV' },
                   { kind: 'truck', label: 'LKW Cargo Truck', badge: 'Heavy' },
                   { kind: 'swat', label: 'SWAT Enforcer Van', badge: 'Armor' },
                   { kind: 'police', label: 'VCPD Interceptor', badge: 'Police' },
-                  { kind: 'boat', label: 'Squalo Offshore Boat', badge: 'Water' },
+                  { kind: 'boat', label: 'Squalo Offshore Boat', badge: 'Speed' },
+                  { kind: 'yacht', label: 'Marquis Cruiser Yacht', badge: 'Yacht' },
                 ] as Array<{ kind: VehicleKind; label: string; badge: string }>
               ).map((item) => (
                 <button
@@ -297,7 +300,7 @@ export const VicePhone: React.FC<VicePhoneProps> = ({
                   className="w-full flex items-center justify-between px-2.5 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 cursor-pointer text-left"
                 >
                   <span className="flex items-center gap-2 font-medium text-slate-100">
-                    {item.kind === 'boat' ? (
+                    {item.kind === 'boat' || item.kind === 'yacht' ? (
                       <Ship className="w-3.5 h-3.5 text-sky-400" />
                     ) : item.kind === 'truck' ? (
                       <Truck className="w-3.5 h-3.5 text-emerald-400" />

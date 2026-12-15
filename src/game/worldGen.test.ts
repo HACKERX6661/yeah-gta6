@@ -84,8 +84,19 @@ test('ocean waves and anti-flashbang atmosphere remain calibrated across Clear/R
 
 test('LKW trucks match traffic lane directions and parked starter vehicles do not block traffic near spawn', () => {
   const world = generateWorldBlueprint(2026);
-  const parked = world.vehicles.filter((v) => !v.isTraffic && v.kind !== 'boat');
-  const traffic = world.vehicles.filter((v) => v.isTraffic && v.kind !== 'boat');
+  const parked = world.vehicles.filter((v) => !v.isTraffic && v.kind !== 'boat' && v.kind !== 'yacht');
+  const traffic = world.vehicles.filter((v) => v.isTraffic && v.kind !== 'boat' && v.kind !== 'yacht');
+  const vessels = world.vehicles.filter((v) => v.kind === 'boat' || v.kind === 'yacht');
+  assert.ok(vessels.length >= 10, 'Coastal ocean should spawn at least 10 boats and yachts');
+  assert.ok(vessels.some((v) => v.kind === 'yacht'), 'Fleet should include luxury cruiser yachts');
+  assert.ok(parked.some((v) => v.kind === 'racecar'), 'Parked Apex GT3 race car should appear along Ocean Drive');
+
+  const faceStyles = new Set(world.pedestrians.map((p) => p.faceStyle).filter(Boolean));
+  const shirtPatterns = new Set(world.pedestrians.map((p) => p.shirtPattern).filter(Boolean));
+  const hairStyles = new Set(world.pedestrians.map((p) => p.hairStyle).filter(Boolean));
+  assert.ok(faceStyles.size >= 4, 'Pedestrians should have varied face styles');
+  assert.ok(shirtPatterns.size >= 4, 'Pedestrians should have varied shirt patterns');
+  assert.ok(hairStyles.size >= 4, 'Pedestrians should have varied hairstyles');
 
   for (const pc of parked) {
     for (const tr of traffic) {

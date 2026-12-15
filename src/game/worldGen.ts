@@ -3,8 +3,11 @@ import {
   CloudSpec,
   CrosswalkSpec,
   EnterableBuildingSpec,
+  FaceStyle,
+  FacialHairStyle,
   GondolaSpec,
   GpsTarget,
+  HairStyle,
   HouseLotSpec,
   HouseStyle,
   PedestrianSpawnSpec,
@@ -12,6 +15,7 @@ import {
   PierSpec,
   QuestSpec,
   RoadSegment,
+  ShirtPattern,
   StreetLampSpec,
   TimePreset,
   TrafficSignalSpec,
@@ -805,6 +809,7 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
   // Player starter cars cleanly parked along curb bays (clear > 4.2m from active traffic lanes!)
   const parkedCars: Array<{ kind: VehicleKind; x: number; z: number; yaw: number; color: string }> = [
     { kind: 'supercar', x: 83.4, z: 6, yaw: Math.PI, color: '#ec4899' },
+    { kind: 'racecar', x: 83.4, z: 32, yaw: Math.PI, color: '#e11d48' },
     { kind: 'coupe', x: 83.4, z: -20, yaw: Math.PI, color: '#f59e0b' },
     { kind: 'suv', x: 23.5, z: 32, yaw: 0, color: '#06b6d4' },
     { kind: 'police', x: -36.5, z: 24, yaw: 0, color: '#18181b' },
@@ -826,13 +831,16 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     });
   }
 
-  // City Avenue Traffic
+  // City Avenue Traffic (variable density slots so roads cycle between Light, Normal & Rush Hour)
+  const loopCars: VehicleSpawnSpec[] = [];
   for (const ax of [-104, -44, 16, 76]) {
     for (const laneDir of [1, -1] as const) {
       const lx = ax + laneDir * 2.9;
-      for (const offsetZ of [-120, -10, 95]) {
-        const kind: VehicleKind = rng() < 0.14 ? 'police' : rng() < 0.45 ? 'coupe' : rng() < 0.72 ? 'suv' : 'supercar';
-        vehicles.push({
+      for (const offsetZ of [-165, -80, -10, 75, 145]) {
+        const roll = rng();
+        const kind: VehicleKind =
+          roll < 0.12 ? 'police' : roll < 0.42 ? 'coupe' : roll < 0.7 ? 'suv' : roll < 0.92 ? 'supercar' : 'racecar';
+        loopCars.push({
           id: `veh-${vehIdx++}`,
           kind,
           x: lx,
@@ -848,6 +856,11 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
       }
     }
   }
+  loopCars.forEach((car, idx) => {
+    // Deterministic interleaved trafficSlotNorm (0..1) so low density trims evenly across all avenues!
+    car.trafficSlotNorm = ((idx * 7) % loopCars.length) / loopCars.length;
+    vehicles.push(car);
+  });
 
   // LKW Heavy Delivery Trucks driving smoothly in matching lanes along shops & out onto the Mountain Highway / North Pinecrest Forest!
   const lkwSpecs: Array<{ x: number; z: number; axis: 'x' | 'z'; dir: 1 | -1; color: string }> = [
@@ -855,8 +868,8 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     { x: -160, z: 19.0, axis: 'x', dir: 1, color: lkwPalette[1] },
     { x: -380, z: 13.0, axis: 'x', dir: -1, color: lkwPalette[2] }, // LKW climbing Mount Leonida highway!
     { x: 13.1, z: -185, axis: 'z', dir: -1, color: lkwPalette[3] }, // LKW heading north in Northbound lane (x=13.1)
-    { x: 18.9, z: 55, axis: 'z', dir: 1, color: lkwPalette[0] },    // LKW heading south in Southbound lane (x=18.9)
-    { x: 73.1, z: -55, axis: 'z', dir: -1, color: lkwPalette[1] },   // LKW cruising northbound along Ocean Blvd!
+    { x: 18.9, z: 55, axis: 'z', dir: 1, color: lkwPalette[0] }, // LKW heading south in Southbound lane (x=18.9)
+    { x: 73.1, z: -55, axis: 'z', dir: -1, color: lkwPalette[1] }, // LKW cruising northbound along Ocean Blvd!
   ];
   for (const lk of lkwSpecs) {
     vehicles.push({
@@ -874,19 +887,33 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     });
   }
 
-  // Docked & Cruising Boats (all stealable by swimming up and pressing [F]!)
-  const boatConfigs: Array<{ x: number; z: number; yaw: number; color: string; isTraffic: boolean; dir?: 1 | -1 }> = [
-    { x: 158, z: 42, yaw: Math.PI / 2, color: '#f8fafc', isTraffic: false },
-    { x: 156, z: -26, yaw: Math.PI / 3, color: '#38bdf8', isTraffic: false },
-    { x: 156, z: 148, yaw: Math.PI / 2, color: '#f43f5e', isTraffic: false },
-    { x: 192, z: -70, yaw: 0, color: '#fbbf24', isTraffic: true, dir: 1 },
-    { x: 220, z: 85, yaw: Math.PI, color: '#f43f5e', isTraffic: true, dir: -1 },
-    { x: 174, z: 15, yaw: 0, color: '#a855f7', isTraffic: true, dir: 1 },
+  // Docked & Cruising Boats + Offshore Luxury Yachts (all stealable by swimming up and pressing [F]!)
+  const boatConfigs: Array<{
+    kind: 'boat' | 'yacht';
+    x: number;
+    z: number;
+    yaw: number;
+    color: string;
+    isTraffic: boolean;
+    dir?: 1 | -1;
+  }> = [
+    { kind: 'boat', x: 158, z: 42, yaw: Math.PI / 2, color: '#f8fafc', isTraffic: false },
+    { kind: 'boat', x: 156, z: -26, yaw: Math.PI / 3, color: '#38bdf8', isTraffic: false },
+    { kind: 'boat', x: 156, z: 148, yaw: Math.PI / 2, color: '#f43f5e', isTraffic: false },
+    { kind: 'yacht', x: 168, z: 8, yaw: Math.PI / 2, color: '#f8fafc', isTraffic: false },
+    { kind: 'boat', x: 155, z: 96, yaw: Math.PI / 2.4, color: '#22c55e', isTraffic: false },
+    { kind: 'yacht', x: 168, z: -92, yaw: Math.PI / 2.2, color: '#e2e8f0', isTraffic: false },
+    { kind: 'boat', x: 192, z: -70, yaw: 0, color: '#fbbf24', isTraffic: true, dir: 1 },
+    { kind: 'boat', x: 220, z: 85, yaw: Math.PI, color: '#f43f5e', isTraffic: true, dir: -1 },
+    { kind: 'boat', x: 174, z: 15, yaw: 0, color: '#a855f7', isTraffic: true, dir: 1 },
+    { kind: 'yacht', x: 245, z: -30, yaw: 0, color: '#f8fafc', isTraffic: true, dir: 1 },
+    { kind: 'boat', x: 205, z: 165, yaw: Math.PI, color: '#06b6d4', isTraffic: true, dir: -1 },
+    { kind: 'yacht', x: 268, z: 120, yaw: Math.PI, color: '#0f172a', isTraffic: true, dir: -1 },
   ];
   for (const b of boatConfigs) {
     vehicles.push({
       id: `veh-${vehIdx++}`,
-      kind: 'boat',
+      kind: b.kind,
       x: b.x,
       y: SEA_LEVEL,
       z: b.z,
@@ -898,16 +925,21 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     });
   }
 
-  // 8. Pedestrians, Town Workers, Shop Clerks & Rival Street Gangs
+  // 8. Pedestrians, Town Workers, Shop Clerks & Rival Street Gangs (Diverse faces, outfits & voices!)
   const pedestrians: PedestrianSpawnSpec[] = [];
-  const shirts = ['#ec4899', '#38bdf8', '#facc15', '#4ade80', '#f97316', '#f8fafc', '#a855f7'];
-  const pants = ['#1e293b', '#334155', '#0f172a', '#78350f', '#f1f5f9'];
-  const skins = ['#f3d2b3', '#e0ac84', '#c68652', '#8d5524'];
-  const hairs = ['#18181b', '#451a03', '#b45309', '#d4d4d8'];
+  const shirts = ['#ec4899', '#38bdf8', '#facc15', '#4ade80', '#f97316', '#f8fafc', '#a855f7', '#ef4444', '#14b8a6', '#6366f1'];
+  const pants = ['#1e293b', '#334155', '#0f172a', '#78350f', '#f1f5f9', '#3f3f46'];
+  const skins = ['#fde2c8', '#f3d2b3', '#e0ac84', '#c68652', '#8d5524', '#6b3e26'];
+  const hairs = ['#18181b', '#451a03', '#b45309', '#d4d4d8', '#eab308', '#7c2d12'];
+  const eyePalette = ['#1d4ed8', '#15803d', '#451a03', '#334155', '#0284c7'];
+  const faceStyles: FaceStyle[] = ['smile', 'shades', 'glasses', 'smirk', 'serious', 'cheerful'];
+  const facialHairs: FacialHairStyle[] = ['none', 'none', 'none', 'stubble', 'mustache', 'goatee'];
+  const shirtPatterns: ShirtPattern[] = ['hawaiian', 'stripes', 'hoodie', 'jacket', 'jersey', 'solid'];
+  const hairStyles: HairStyle[] = ['short', 'parted', 'bob', 'afro', 'mohawk'];
   let pedIdx = 0;
 
   // Pedestrians walking on sidewalks & crossing zebra crosswalks
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 36; i++) {
     const isCrossing = i % 3 === 0;
     const isEW = i % 2 === 0;
     let px: number;
@@ -936,12 +968,19 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
       skinTone: skins[Math.floor(rng() * skins.length)],
       hairColor: hairs[Math.floor(rng() * hairs.length)],
       hasHat: rng() < 0.25,
+      faceStyle: faceStyles[Math.floor(rng() * faceStyles.length)],
+      facialHair: facialHairs[Math.floor(rng() * facialHairs.length)],
+      shirtPattern: shirtPatterns[Math.floor(rng() * shirtPatterns.length)],
+      hairStyle: hairStyles[Math.floor(rng() * hairStyles.length)],
+      eyeColor: eyePalette[Math.floor(rng() * eyePalette.length)],
+      voicePitch: 0.78 + rng() * 0.48,
+      voiceRate: 0.94 + rng() * 0.2,
       speed: 1.45 + rng() * 0.75,
       patrolAxis: axis,
     });
   }
 
-  // Town Workers (Orange vests + yellow hardhats)
+  // Town Workers (Orange vests + yellow hardhats + varied faces)
   const workerSpots: Array<[number, number, 'x' | 'z']> = [
     [66, -12, 'z'],
     [66, 23, 'z'],
@@ -963,8 +1002,15 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
       shirtColor: '#f97316',
       pantsColor: '#1e293b',
       skinTone: skins[pedIdx % skins.length],
-      hairColor: '#18181b',
+      hairColor: hairs[pedIdx % hairs.length],
       hasHat: true,
+      faceStyle: pedIdx % 3 === 0 ? 'serious' : pedIdx % 2 === 0 ? 'smirk' : 'smile',
+      facialHair: pedIdx % 2 === 0 ? 'mustache' : 'stubble',
+      shirtPattern: 'stripes',
+      hairStyle: 'short',
+      eyeColor: eyePalette[pedIdx % eyePalette.length],
+      voicePitch: 0.8 + (pedIdx % 4) * 0.08,
+      voiceRate: 1.0,
       speed: 1.15,
       patrolAxis: wax,
     });
@@ -993,8 +1039,15 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
       shirtColor: g.crew === 'vipers' ? '#9333ea' : '#eab308',
       pantsColor: '#0f172a',
       skinTone: skins[pedIdx % skins.length],
-      hairColor: '#18181b',
+      hairColor: hairs[pedIdx % hairs.length],
       hasHat: true,
+      faceStyle: pedIdx % 2 === 0 ? 'shades' : 'serious',
+      facialHair: pedIdx % 3 === 0 ? 'goatee' : 'stubble',
+      shirtPattern: 'jacket',
+      hairStyle: 'short',
+      eyeColor: eyePalette[pedIdx % eyePalette.length],
+      voicePitch: 0.78 + (pedIdx % 3) * 0.09,
+      voiceRate: 1.08,
       speed: 1.3,
       patrolAxis: g.axis,
     });

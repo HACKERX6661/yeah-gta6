@@ -496,3 +496,23 @@ export function getGondolaStationFloorY(
   return { onDeck: false, floorY: 0, station: null };
 }
 
+/**
+ * Dynamic traffic volume multiplier combining time-of-day peaks (morning/evening rush,
+ * calm late night) and a rolling multi-minute wave so road traffic shifts naturally between
+ * Light, Normal, and Rush Hour densities.
+ */
+export function computeTrafficDensityFactor(
+  hourRaw: number,
+  elapsedSec: number,
+): { factor: number; label: 'Light' | 'Normal' | 'Rush Hour' } {
+  const hour = ((hourRaw % 24) + 24) % 24;
+  const morningPeak = Math.exp(-(((hour - 8.5) / 2.6) ** 2)) * 0.25;
+  const eveningPeak = Math.exp(-(((hour - 17.5) / 2.8) ** 2)) * 0.28;
+  const nightDip = hour >= 22 || hour < 5.5 ? -0.22 : 0;
+  const rollingWave = Math.sin(elapsedSec * 0.055) * 0.24 + Math.cos(elapsedSec * 0.023) * 0.12;
+  const factor = Math.max(0.28, Math.min(1.0, 0.62 + morningPeak + eveningPeak + nightDip + rollingWave));
+  const label: 'Light' | 'Normal' | 'Rush Hour' =
+    factor >= 0.8 ? 'Rush Hour' : factor <= 0.48 ? 'Light' : 'Normal';
+  return { factor, label };
+}
+

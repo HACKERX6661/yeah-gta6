@@ -221,3 +221,25 @@ test('circulating 4-cabin gondola moves continuously, clears terrain mid-slope, 
   assert.ok(rampMid.floorY > base.y + 0.5 && rampMid.floorY < base.y + 1.5);
 });
 
+test('dynamic road traffic density varies organically between Light, Normal, and Rush Hour', async () => {
+  const { computeTrafficDensityFactor } = await import('./physics');
+  const seenLabels = new Set<string>();
+  let minFactor = 1;
+  let maxFactor = 0;
+
+  for (let h = 0; h < 24; h += 2) {
+    for (let t = 0; t <= 120; t += 15) {
+      const d = computeTrafficDensityFactor(h, t);
+      assert.ok(d.factor >= 0.25 && d.factor <= 1.0, `Factor ${d.factor} must stay within [0.25, 1.0]`);
+      seenLabels.add(d.label);
+      if (d.factor < minFactor) minFactor = d.factor;
+      if (d.factor > maxFactor) maxFactor = d.factor;
+    }
+  }
+
+  assert.ok(seenLabels.has('Light'), 'Traffic cycle must include Light periods');
+  assert.ok(seenLabels.has('Normal'), 'Traffic cycle must include Normal periods');
+  assert.ok(seenLabels.has('Rush Hour'), 'Traffic cycle must include Rush Hour periods');
+  assert.ok(maxFactor - minFactor >= 0.4, 'Traffic density must noticeably fluctuate over time');
+});
+

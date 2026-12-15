@@ -16,8 +16,24 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
   </head>
-  <body>
+  <body style="margin:0;background-color:#020617;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif;">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      window.setTimeout(function () {
+        if (!window.__VICE_COAST_MOUNTED__) {
+          var root = document.getElementById('root');
+          if (root && !root.hasChildNodes()) {
+            root.innerHTML =
+              '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;">' +
+              '<div style="max-width:480px;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:24px;line-height:1.5;">' +
+              '<h1 style="margin:0 0 8px;font-size:20px;color:#f472b6;">Vice Coast — Build Setup Required</h1>' +
+              '<p style="margin:0 0 12px;font-size:14px;color:#cbd5e1;">GitHub Pages is currently serving unbuilt source files instead of the compiled Vite app.</p>' +
+              '<p style="margin:0;font-size:13px;color:#94a3b8;">In your GitHub repository, open <strong>Settings → Pages → Build and deployment → Source</strong> and switch it to <strong>GitHub Actions</strong>, then re-run the workflow.</p>' +
+              '</div></div>';
+          }
+        }
+      }, 4500);
+    </script>
   </body>
 </html>

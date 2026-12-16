@@ -81,3 +81,69 @@ test('RoomManager updates positions, resolves hits, promotes host on leave, and 
   assert.equal(manager.getRoomCount(), 0);
   assert.equal(normalizeRoomCode(' ab-12 '), 'AB12');
 });
+
+test('RoomManager safely ignores malformed or NaN payloads without throwing exceptions', () => {
+  const manager = new RoomManager();
+  const { code } = manager.createRoom('host-1', '   ', 'day', 'clear');
+  assert.ok(code.length >= 4);
+  const joinRes = manager.joinRoom('peer-2', code, 'Guest');
+  assert.equal(joinRes.ok, true);
+  const initialX = joinRes.ok ? joinRes.player.x : 0;
+  const initialY = joinRes.ok ? joinRes.player.y : 1.6;
+
+  // Null/invalid state updates should not crash
+  const badState = manager.updatePlayerState('peer-2', null as unknown as Parameters<RoomManager['updatePlayerState']>[1]);
+  assert.equal(badState, null);
+
+  // NaN coordinates preserve previous valid coordinates instead of poisoning world state
+  const nanState = manager.updatePlayerState('peer-2', {
+    x: Number.NaN,
+    y: Number.POSITIVE_INFINITY,
+    z: 10,
+    yaw: 0,
+    speed: 0,
+    health: 999,
+    weapon: 'pistol',
+    inVehicle: false,
+    vehicleKind: null,
+    vehicleColor: null,
+    wearingSkis: false,
+    isSwimming: false,
+    wantedStars: 99,
+  });
+  assert.ok(nanState);
+  assert.equal(nanState?.player.x, initialX);
+  assert.equal(nanState?.player.y, initialY);
+  assert.equal(nanState?.player.health, 100);
+  assert.equal(nanState?.player.wantedStars, 5);
+
+  // Null shoot payload returns null safely; NaN/zero-vector payload sanitizes without NaN
+  assert.equal(
+    manager.processShoot('host-1', null as unknown as Parameters<RoomManager['processShoot']>[1]),
+    null,
+  );
+  const sanitizedShot = manager.processShoot('host-1', {
+    originX: Number.NaN,
+    originY: 0,
+    originZ: 0,
+    dirX: 0,
+    dirY: 0,
+    dirZ: 0,
+    weapon: 'rifle',
+    damage: 25,
+    range: 50,
+  });
+  assert.ok(sanitizedShot);
+  assert.equal(Number.isFinite(sanitizedShot?.hitX), true);
+  assert.equal(sanitizedShot?.hitTarget, undefined);
+
+  // Unknown weather/time preset ignored safely
+  const badSync = manager.syncWorld('host-1', {
+    weather: 'tornado' as unknown as 'clear',
+    timePreset: 'midnight' as unknown as 'day',
+  });
+  assert.ok(badSync);
+  assert.equal(badSync?.world.weather, 'clear');
+  assert.equal(badSync?.world.timePreset, 'day');
+});
+

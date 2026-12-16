@@ -61,16 +61,16 @@ function clampFinite(val: number, min: number, max: number, fallback: number): n
   return Math.max(min, Math.min(max, val));
 }
 
-function sanitizeName(raw: string): string {
-  const cleaned = String(raw || '')
+function sanitizeName(raw: unknown): string {
+  const cleaned = (typeof raw === 'string' ? raw : '')
     .replace(/[\r\n\t]+/g, ' ')
     .trim()
     .slice(0, 18);
   return cleaned || 'Player';
 }
 
-export function normalizeRoomCode(raw: string): string {
-  return String(raw || '')
+export function normalizeRoomCode(raw: unknown): string {
+  return (typeof raw === 'string' ? raw : '')
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, 8);
@@ -301,6 +301,7 @@ export class RoomManager {
     socketId: string,
     patch: PlayerSyncPayload,
   ): { code: string; player: RemotePlayerState } | null {
+    if (!patch || typeof patch !== 'object') return null;
     const room = this.getRoomForSocket(socketId);
     if (!room) return null;
     const player = room.players.get(socketId);
@@ -359,15 +360,22 @@ export class RoomManager {
     hitZ: number;
     hitTarget?: { targetId: string; damage: number; fatal: boolean };
   } | null {
+    if (!shot || typeof shot !== 'object') return null;
     const room = this.getRoomForSocket(socketId);
     if (!room) return null;
     const shooter = room.players.get(socketId);
     if (!shooter) return null;
 
-    const len = Math.hypot(shot.dirX, shot.dirY, shot.dirZ) || 1;
-    const dx = shot.dirX / len;
-    const dy = shot.dirY / len;
-    const dz = shot.dirZ / len;
+    const ox = clampFinite(shot.originX, -50000, 50000, shooter.x);
+    const oy = clampFinite(shot.originY, -40, 600, shooter.y + 1.45);
+    const oz = clampFinite(shot.originZ, -50000, 50000, shooter.z);
+    const rawDx = clampFinite(shot.dirX, -10, 10, 0);
+    const rawDy = clampFinite(shot.dirY, -10, 10, 0);
+    const rawDz = clampFinite(shot.dirZ, -10, 10, 1);
+    const len = Math.hypot(rawDx, rawDy, rawDz) || 1;
+    const dx = rawDx / len;
+    const dy = rawDy / len;
+    const dz = rawDz / len;
     const maxDist = clampFinite(shot.range, 2, 220, 110);
     const dmg = Math.round(clampFinite(shot.damage, 1, 250, 24));
     const weapon = VALID_WEAPONS.has(shot.weapon) ? shot.weapon : 'pistol';
@@ -379,9 +387,9 @@ export class RoomManager {
       if (candidate.id === socketId || candidate.health <= 0) continue;
       const radius = candidate.inVehicle ? 2.1 : 0.9;
       const dist = raySphereDist(
-        shot.originX,
-        shot.originY,
-        shot.originZ,
+        ox,
+        oy,
+        oz,
         dx,
         dy,
         dz,
@@ -412,16 +420,16 @@ export class RoomManager {
       code: room.code,
       shooterId: socketId,
       shooterName: shooter.name,
-      originX: shot.originX,
-      originY: shot.originY,
-      originZ: shot.originZ,
+      originX: ox,
+      originY: oy,
+      originZ: oz,
       dirX: dx,
       dirY: dy,
       dirZ: dz,
       weapon,
-      hitX: shot.originX + dx * bestDist,
-      hitY: shot.originY + dy * bestDist,
-      hitZ: shot.originZ + dz * bestDist,
+      hitX: ox + dx * bestDist,
+      hitY: oy + dy * bestDist,
+      hitZ: oz + dz * bestDist,
       hitTarget,
     };
   }
@@ -430,6 +438,7 @@ export class RoomManager {
     socketId: string,
     patch: { timePreset?: TimePreset; weather?: WeatherMode; hour?: number },
   ): { code: string; world: RoomWorldState } | null {
+    if (!patch || typeof patch !== 'object') return null;
     const room = this.getRoomForSocket(socketId);
     if (!room) return null;
     if (room.hostId !== socketId) return null;

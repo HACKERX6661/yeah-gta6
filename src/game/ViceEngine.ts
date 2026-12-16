@@ -50,6 +50,7 @@ import {
   stepVehiclePhysics,
 } from './physics';
 import { WorldTexturePack, createOceanMaterial, createSkyMaterial, createWorldTextures } from './textures';
+import { batchStaticGroup } from './meshBatcher';
 import { TownSavedState, computeStreamingVisibility, generateTownChunk } from './townStreamer';
 import {
   CanalSpec,
@@ -278,7 +279,22 @@ export class ViceEngine {
 
   private buildingRigs: Map<string, BuildingRig> = new Map();
   private homeCityGroup = new THREE.Group();
+  private staticCityGroup = new THREE.Group();
   private homeCityMounted = true;
+  private colWorldDirty = true;
+  private persistentColWorld: {
+    halfSize: number;
+    buildings: WorldBlueprint['buildings'];
+    houses: WorldBlueprint['houses'];
+    trees: WorldBlueprint['trees'];
+    piers: WorldBlueprint['piers'];
+    fountains?: WorldBlueprint['fountains'];
+    bridges?: WorldBlueprint['bridges'];
+    canals?: CanalSpec[];
+  } | null = null;
+  private crosswalkPedsBuf: Array<{ x: number; z: number }> = [];
+  private lastMpSentKey = '';
+  private lastMpSentAt = 0;
   private loadedTownChunks: Map<
     string,
     { spec: TownChunkSpec; group: THREE.Group; roadMats: THREE.MeshStandardMaterial[]; buildingRigs: Map<string, BuildingRig> }
@@ -556,7 +572,7 @@ export class ViceEngine {
     this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 420;
-    const d = 140;
+    const d = 85;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -599,6 +615,7 @@ export class ViceEngine {
     });
 
     this.scene.add(this.homeCityGroup);
+    this.homeCityGroup.add(this.staticCityGroup);
     this.buildTerrainAndSky();
     this.buildRoadsAndPiers();
     this.buildCityObjects();
@@ -842,7 +859,7 @@ export class ViceEngine {
       const roadMesh = new THREE.Mesh(roadGeo, roadMat);
       roadMesh.position.set(cx, crossesWater ? 0 : CITY_ELEV + 0.028, cz);
       roadMesh.receiveShadow = true;
-      this.homeCityGroup.add(roadMesh);
+      this.staticCityGroup.add(roadMesh);
       this.roadMaterials.push(roadMat);
     }
 
@@ -873,12 +890,12 @@ export class ViceEngine {
     }
 
     // Zebra Crosswalks!
-    this.homeCityGroup.add(buildCrosswalkGroup(this.world.crosswalks, CITY_ELEV));
+    this.staticCityGroup.add(buildCrosswalkGroup(this.world.crosswalks, CITY_ELEV));
     // Street Props: Benches & Red Fire Hydrants!
-    this.homeCityGroup.add(buildStreetHydrantsAndBenches(this.world.roads, CITY_ELEV));
+    this.staticCityGroup.add(buildStreetHydrantsAndBenches(this.world.roads, CITY_ELEV));
 
     // Highway Exit Gantries leading out of Vice Coast toward Graz (North) and Grado (West)
-    this.homeCityGroup.add(
+    this.staticCityGroup.add(
       buildAutobahnGantry({
         x: 16,
         y: surfaceHeightAt(16, -316),
@@ -889,7 +906,7 @@ export class ViceEngine {
         isAutobahn: true,
       }),
     );
-    this.homeCityGroup.add(
+    this.staticCityGroup.add(
       buildAutobahnGantry({
         x: -315,
         y: surfaceHeightAt(-315, 16),
@@ -912,7 +929,7 @@ export class ViceEngine {
       const prom = new THREE.Mesh(walkGeo, walkMat);
       prom.position.set(86.5, CITY_ELEV + 0.045, centerZ);
       prom.receiveShadow = true;
-      this.homeCityGroup.add(prom);
+      this.staticCityGroup.add(prom);
     }
 
     const woodMat = new THREE.MeshStandardMaterial({ map: this.textures.woodMap, roughness: 0.85 });
@@ -921,13 +938,13 @@ export class ViceEngine {
       const deck = new THREE.Mesh(new THREE.BoxGeometry(pier.length, 0.35, pier.width), woodMat);
       deck.position.set(pier.x, pier.y, pier.z);
       deck.receiveShadow = true;
-      this.homeCityGroup.add(deck);
+      this.staticCityGroup.add(deck);
 
       for (let px = -pier.length * 0.45; px <= pier.length * 0.45; px += 12) {
         for (const pz of [-pier.width * 0.42, pier.width * 0.42]) {
           const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 8.2, 8), pilingMat);
           piling.position.set(pier.x + px, pier.y - 3.9, pier.z + pz);
-          this.homeCityGroup.add(piling);
+          this.staticCityGroup.add(piling);
         }
       }
     }
@@ -936,22 +953,23 @@ export class ViceEngine {
   private buildCityObjects(): void {
     for (const b of this.world.buildings) {
       const rig = buildEnterableBuildingGroup(b, this.textures);
+      rig.group.userData.noBatch = true;
       this.homeCityGroup.add(rig.group);
       this.buildingRigs.set(b.id, rig);
     }
 
-    this.homeCityGroup.add(buildRiverBridgesAndBanks(this.world.bridges));
+    this.staticCityGroup.add(buildRiverBridgesAndBanks(this.world.bridges));
     for (const f of this.world.fountains) {
-      this.homeCityGroup.add(buildFountainGroup(f));
+      this.staticCityGroup.add(buildFountainGroup(f));
     }
     for (const lot of this.world.houses) {
-      this.homeCityGroup.add(buildHouseGroup(lot, this.textures, this.nightWindowMat, this.neonAccentMat));
+      this.staticCityGroup.add(buildHouseGroup(lot, this.textures, this.nightWindowMat, this.neonAccentMat));
     }
     for (const tree of this.world.trees) {
-      this.homeCityGroup.add(buildTreeGroup(tree));
+      this.staticCityGroup.add(buildTreeGroup(tree));
     }
     for (const lamp of this.world.lamps) {
-      this.homeCityGroup.add(buildStreetLampGroup(lamp, this.brightBulbMat, this.dimBulbMat));
+      this.staticCityGroup.add(buildStreetLampGroup(lamp, this.brightBulbMat, this.dimBulbMat));
     }
     for (const sig of this.world.signals) {
       const rig = buildTrafficSignalGroup(sig, surfaceHeightAt(sig.x, sig.z));
@@ -964,7 +982,8 @@ export class ViceEngine {
     this.gondolaRig = buildGondolaSystem(gon, groundHeightAt);
     this.homeCityGroup.add(this.gondolaRig.group);
     const skiExtras = buildSkiResortDetails(gon, groundHeightAt);
-    this.homeCityGroup.add(skiExtras.group);
+    this.staticCityGroup.add(skiExtras.group);
+    batchStaticGroup(this.staticCityGroup, 180);
     this.skiJumpRamps = skiExtras.jumpRamps;
     this.gondolaStations = [
       {
@@ -1332,7 +1351,7 @@ export class ViceEngine {
     const w = Math.max(320, this.container.clientWidth);
     const h = Math.max(240, this.container.clientHeight);
     const rawDpr = window.devicePixelRatio || 1;
-    const cap = this.isSoftwareGl ? 1.0 : this.quality === 'ultra4k' ? 2.0 : this.quality === 'high' ? 1.35 : 1.0;
+    const cap = this.isSoftwareGl ? 1.0 : this.quality === 'ultra4k' ? 1.75 : this.quality === 'high' ? 1.15 : 1.0;
     this.renderer.setPixelRatio(Math.min(rawDpr, cap));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -1374,7 +1393,7 @@ export class ViceEngine {
     else this.renderer.render(this.scene, this.camera);
 
     this.hudAccum += dt;
-    if (this.hudAccum >= 0.1) {
+    if (this.hudAccum >= 0.125) {
       this.hudAccum = 0;
       this.emitHud();
     }
@@ -1449,7 +1468,12 @@ export class ViceEngine {
   }
 
   private getActiveCollisionWorld() {
-    return this.cachedColWorld ?? this.buildActiveCollisionWorld();
+    if (this.persistentColWorld && !this.colWorldDirty) {
+      return this.persistentColWorld;
+    }
+    this.colWorldDirty = false;
+    this.persistentColWorld = this.buildActiveCollisionWorld();
+    return this.persistentColWorld;
   }
 
   private updateStreamingTowns(dt: number): void {
@@ -1465,11 +1489,13 @@ export class ViceEngine {
     if (vis.showHomeCity && !this.homeCityMounted) {
       this.scene.add(this.homeCityGroup);
       this.homeCityMounted = true;
+      this.colWorldDirty = true;
       this.setBanner('Welcome Back to Vice Coast!');
       this.audio.speak('Welcome back to Vice Coast', { priority: 'normal' });
     } else if (!vis.showHomeCity && this.homeCityMounted) {
       this.scene.remove(this.homeCityGroup);
       this.homeCityMounted = false;
+      this.colWorldDirty = true;
     }
 
     const wantedKeys = new Set(vis.activeChunks.map((c) => c.chunkKey));
@@ -1510,6 +1536,7 @@ export class ViceEngine {
         }
         this.loadedTownChunks.delete(key);
         this.seenWelcomeKeys.delete(key);
+        this.colWorldDirty = true;
       }
     }
 
@@ -1612,18 +1639,22 @@ export class ViceEngine {
 
       for (const b of spec.buildings) {
         const rig = buildEnterableBuildingGroup(b, this.textures);
+        rig.group.userData.noBatch = true;
         group.add(rig.group);
         chunkBuildings.set(b.id, rig);
       }
+      const chunkStatic = new THREE.Group();
       for (const lot of spec.houses) {
-        group.add(buildHouseGroup(lot, this.textures, this.nightWindowMat, this.neonAccentMat));
+        chunkStatic.add(buildHouseGroup(lot, this.textures, this.nightWindowMat, this.neonAccentMat));
       }
       for (const tree of spec.trees) {
-        group.add(buildTreeGroup(tree));
+        chunkStatic.add(buildTreeGroup(tree));
       }
       for (const lamp of spec.lamps) {
-        group.add(buildStreetLampGroup(lamp, this.brightBulbMat, this.dimBulbMat));
+        chunkStatic.add(buildStreetLampGroup(lamp, this.brightBulbMat, this.dimBulbMat));
       }
+      batchStaticGroup(chunkStatic, 180);
+      group.add(chunkStatic);
       for (const g of spec.gondolas ?? []) {
         if (!this.vehicles.some((ev) => ev.id === g.id)) {
           const cBounds = spec.canal
@@ -1656,8 +1687,10 @@ export class ViceEngine {
         }
       }
 
+      batchStaticGroup(group, 180);
       this.scene.add(group);
       this.loadedTownChunks.set(ac.chunkKey, { spec, group, roadMats, buildingRigs: chunkBuildings });
+      this.colWorldDirty = true;
     }
 
     // Track current town & trigger Welcome Sign Banner + Voice-Over when entering a streamed town!
@@ -1807,7 +1840,7 @@ export class ViceEngine {
     this.updateStreamingTowns(dt);
     this.updateRemotePlayers(dt);
     this.syncLocalMultiplayerState(dt);
-    this.cachedColWorld = this.buildActiveCollisionWorld();
+    this.cachedColWorld = this.getActiveCollisionWorld();
     if (this.activeVehicle) {
       this.updateDrivenVehicle(dt, fwdInput, sideInput, boost);
     } else if (!this.ridingGondola) {
@@ -1821,7 +1854,6 @@ export class ViceEngine {
     this.updateWantedResponse(dt);
     this.updateSeekChase(dt);
     this.updateCameraFollow();
-    this.cachedColWorld = null;
 
     const bankRig = this.buildingRigs.get('bldg-bank');
     if (bankRig?.vaultDoor) {
@@ -2198,12 +2230,16 @@ export class ViceEngine {
 
   private updateTrafficAndBoats(dt: number): void {
     const stopLines = [-44, 16, 76, 136];
-    const crosswalkPeds = this.pedestrians
-      .filter((p) => p.hp > 0 && p.knockdownTimer <= 0)
-      .map((p) => ({ x: p.x, z: p.z }));
-    if (!this.activeVehicle && !this.isSwimming) {
-      crosswalkPeds.push({ x: this.playerX, z: this.playerZ });
+    this.crosswalkPedsBuf.length = 0;
+    for (const p of this.pedestrians) {
+      if (p.hp > 0 && p.knockdownTimer <= 0) {
+        this.crosswalkPedsBuf.push({ x: p.x, z: p.z });
+      }
     }
+    if (!this.activeVehicle && !this.isSwimming) {
+      this.crosswalkPedsBuf.push({ x: this.playerX, z: this.playerZ });
+    }
+    const crosswalkPeds = this.crosswalkPedsBuf;
     const colWorld = this.getActiveCollisionWorld();
     const px = this.activeVehicle ? this.activeVehicle.x : this.playerX;
     const pz = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
@@ -2361,7 +2397,9 @@ export class ViceEngine {
         }
         v.y = surfaceHeightAt(v.x, v.z, colWorld.bridges);
         v.rig.group.position.set(v.x, v.y, v.z);
-        for (const w of v.rig.wheels) w.rotation.x += v.speed * dt * 2.2;
+        if (Math.abs(v.x - px) < 95 && Math.abs(v.z - pz) < 95) {
+          for (const w of v.rig.wheels) w.rotation.x += v.speed * dt * 2.2;
+        }
       }
 
       if (v.rig.lightbarMat) {
@@ -2380,7 +2418,7 @@ export class ViceEngine {
       const a = this.vehicles[i];
       if (this.isWaterVessel(a.kind) || a.exploded || a.trafficHidden) continue;
       if (a.crashCooldown > 0) a.crashCooldown = Math.max(0, a.crashCooldown - dt);
-      if (Math.abs(a.x - px) > 220 || Math.abs(a.z - pz) > 220) continue;
+      if (Math.abs(a.x - px) > 125 || Math.abs(a.z - pz) > 125) continue;
 
       const aSpeedSq = a.vx * a.vx + a.vz * a.vz;
       const bodyA = { x: a.x, z: a.z, vx: a.vx, vz: a.vz, radius: a.radius, mass: a.mass };
@@ -3512,9 +3550,10 @@ export class ViceEngine {
       const sorted = allLamps
         .map((lamp) => ({ lamp, d2: (lamp.x - px) ** 2 + (lamp.z - pz) ** 2 }))
         .sort((a, b) => a.d2 - b.d2);
+      const maxLights = this.quality === 'ultra4k' ? 4 : 3;
       for (let i = 0; i < this.pooledStreetLights.length; i++) {
         const light = this.pooledStreetLights[i];
-        const entry = sorted[i];
+        const entry = i < maxLights ? sorted[i] : undefined;
         if (entry) {
           light.position.set(entry.lamp.x, entry.lamp.y + 5.7, entry.lamp.z);
           light.color.set(entry.lamp.bulbColor);
@@ -4466,7 +4505,7 @@ export class ViceEngine {
     this.renderer.shadowMap.enabled = shadowsOn;
     this.sunLight.castShadow = shadowsOn;
     if (shadowsOn) {
-      const targetSize = isUltra ? 2048 : 1024;
+      const targetSize = isUltra ? 1536 : 1024;
       if (this.currentShadowMapSize !== targetSize) {
         this.currentShadowMapSize = targetSize;
         this.sunLight.shadow.mapSize.set(targetSize, targetSize);
@@ -4786,7 +4825,7 @@ export class ViceEngine {
         this.emitHud();
       },
       onPlayerJoined: (player) => {
-        if (player.id !== client.getHudInfo().localPlayerId) {
+        if (player.id !== client.getLocalPlayerId()) {
           this.upsertRemotePlayer(player);
           this.setBanner(`${player.name} ist beigetreten!`);
           this.audio.speak(`${player.name} joined the session`, { priority: 'normal' });
@@ -4802,7 +4841,7 @@ export class ViceEngine {
         this.emitHud();
       },
       onPlayerState: (player) => {
-        if (player.id !== client.getHudInfo().localPlayerId) {
+        if (player.id !== client.getLocalPlayerId()) {
           this.upsertRemotePlayer(player);
         }
       },
@@ -4814,7 +4853,7 @@ export class ViceEngine {
         }
       },
       onPlayerHit: (hit) => {
-        const localId = client.getHudInfo().localPlayerId;
+        const localId = client.getLocalPlayerId();
         if (hit.targetId === localId && this.gameState === 'playing') {
           this.damagePlayer(hit.damage, `Eliminiert von ${hit.shooterName}`);
         } else if (hit.shooterId === localId) {
@@ -4828,7 +4867,7 @@ export class ViceEngine {
         this.emitHud();
       },
       onChatMessage: (msg) => {
-        if (msg.playerId !== client.getHudInfo().localPlayerId) {
+        if (msg.playerId !== client.getLocalPlayerId()) {
           this.npcSubtitle = { speaker: msg.playerName, text: msg.text };
           this.npcSubtitleTimer = 4.5;
         }
@@ -5028,12 +5067,23 @@ export class ViceEngine {
     this.mpSyncAccum = 0;
 
     const veh = this.activeVehicle;
+    const x = veh ? veh.x : this.playerX;
+    const y = veh ? veh.y : this.playerY;
+    const z = veh ? veh.z : this.playerZ;
+    const yaw = veh ? veh.yaw : this.playerYaw;
+    const speed = veh ? veh.speed : 0;
+    const key = `${x.toFixed(2)}:${y.toFixed(2)}:${z.toFixed(2)}:${yaw.toFixed(2)}:${speed.toFixed(1)}:${Math.round(this.health)}:${this.activeWeapon}:${veh ? veh.kind : ''}:${this.wearingSkis ? 1 : 0}:${this.isSwimming ? 1 : 0}`;
+    const now = performance.now();
+    if (key === this.lastMpSentKey && now - this.lastMpSentAt < 250) return;
+    this.lastMpSentKey = key;
+    this.lastMpSentAt = now;
+
     this.mpClient.sendState({
-      x: veh ? veh.x : this.playerX,
-      y: veh ? veh.y : this.playerY,
-      z: veh ? veh.z : this.playerZ,
-      yaw: veh ? veh.yaw : this.playerYaw,
-      speed: veh ? veh.speed : 0,
+      x,
+      y,
+      z,
+      yaw,
+      speed,
       health: this.health,
       weapon: this.activeWeapon,
       inVehicle: Boolean(veh),

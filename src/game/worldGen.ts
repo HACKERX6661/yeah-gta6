@@ -1653,10 +1653,16 @@ export function resolveWorldCollision(
   };
 
   for (const house of world.houses) {
+    if (Math.abs(x - house.x) > house.width * 0.5 + radius + 1 || Math.abs(z - house.z) > house.depth * 0.5 + radius + 1) {
+      continue;
+    }
     pushOutAABB(house.x, house.z, house.width, house.depth);
   }
 
   for (const b of world.buildings) {
+    if (Math.abs(x - b.x) > b.width * 0.75 + radius + 4 || Math.abs(z - b.z) > b.depth * 0.75 + radius + 4) {
+      continue;
+    }
     for (const wall of b.wallColliders) {
       pushOutAABB(wall.x, wall.z, wall.width, wall.depth);
     }
@@ -1668,6 +1674,7 @@ export function resolveWorldCollision(
       const minD = f.radius + 0.35 + radius;
       const dx = x - f.x;
       const dz = z - f.z;
+      if (Math.abs(dx) > minD || Math.abs(dz) > minD) continue;
       const dSq = dx * dx + dz * dz;
       if (dSq < minD * minD) {
         hitStructure = true;
@@ -1689,9 +1696,10 @@ export function resolveWorldCollision(
 
   for (const tree of world.trees) {
     const tr = 0.48 * tree.scale;
+    const minDist = radius + tr;
     const dx = x - tree.x;
     const dz = z - tree.z;
-    const minDist = radius + tr;
+    if (Math.abs(dx) > minDist || Math.abs(dz) > minDist) continue;
     const distSq = dx * dx + dz * dz;
     if (distSq < minDist * minDist && distSq > 0.0001) {
       hitTree = true;

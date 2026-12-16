@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Crosshair, Grid, MessageSquare, Mic, MicOff, Pause, Send, Snowflake, Smartphone, Star, Target, Users, Volume2, VolumeX, Waves } from 'lucide-react';
+import { Check, Copy, Crosshair, Grid, Link2, MessageSquare, Mic, MicOff, Pause, Send, Snowflake, Smartphone, Star, Target, Users, Volume2, VolumeX, Waves } from 'lucide-react';
 import {
   GpsTarget,
   HudSnapshot,
@@ -84,6 +84,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   quests,
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
 
@@ -94,6 +95,15 @@ export const GameHud: React.FC<GameHudProps> = ({
     navigator.clipboard?.writeText(mp.roomCode).catch(() => undefined);
     setCopiedCode(true);
     window.setTimeout(() => setCopiedCode(false), 1800);
+  };
+
+  const handleCopyInviteLink = () => {
+    if (!mp?.roomCode) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', mp.roomCode);
+    navigator.clipboard?.writeText(url.toString()).catch(() => undefined);
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 1800);
   };
 
   const handleChatSubmit = (e: React.FormEvent) => {
@@ -190,6 +200,15 @@ export const GameHud: React.FC<GameHudProps> = ({
                   >
                     {copiedCode ? <Check className="w-2.5 h-2.5 text-emerald-400" /> : <Copy className="w-2.5 h-2.5" />}
                     <span>{copiedCode ? 'Kopiert' : 'Copy'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="copy-invite-link-btn"
+                    onClick={handleCopyInviteLink}
+                    title="Einladungs-Link kopieren"
+                    className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-200 inline-flex items-center cursor-pointer"
+                  >
+                    {copiedLink ? <Check className="w-3 h-3 text-emerald-400" /> : <Link2 className="w-3 h-3" />}
                   </button>
                   <button
                     type="button"

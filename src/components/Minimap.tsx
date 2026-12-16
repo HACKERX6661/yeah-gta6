@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { HudSnapshot, WorldBlueprint } from '../game/types';
+import { RIVER_MAX_X, RIVER_MIN_X, SOUTH_BAY_Z, riverCenterZ } from '../game/worldGen';
 
 interface MinimapProps {
   hud: HudSnapshot;
@@ -37,20 +38,32 @@ export const Minimap: React.FC<MinimapProps> = ({ hud, world }) => {
     // Mountain backdrop west & north (expanded 1440m world with open highway passes)
     ctx.fillStyle = '#2d3748';
     const [mx0, mz0] = toMap(-720, -720);
-    ctx.fillRect(mx0, mz0, 410 * scale, 1440 * scale);
-    ctx.fillRect(mx0, mz0, 814 * scale, 475 * scale);
+    ctx.fillRect(mx0, mz0, 362 * scale, 1440 * scale);
+    ctx.fillRect(mx0, mz0, 814 * scale, 430 * scale);
 
     // Golden beach strip
     ctx.fillStyle = '#a68b5b';
     const [bx, bz] = toMap(94, -720);
-    ctx.fillRect(bx, bz, 44 * scale, 1000 * scale);
+    ctx.fillRect(bx, bz, 44 * scale, (SOUTH_BAY_Z + 720) * scale);
 
     // Ocean & South Bay water
     ctx.fillStyle = '#0c4a6e';
     const [ox, oz] = toMap(134, -720);
     ctx.fillRect(ox, oz, 620 * scale, 1440 * scale);
-    const [sbx, sbz] = toMap(-720, 224);
-    ctx.fillRect(sbx, sbz, 1440 * scale, 520 * scale);
+    const [sbx, sbz] = toMap(-720, SOUTH_BAY_Z);
+    ctx.fillRect(sbx, sbz, 1440 * scale, (740 - SOUTH_BAY_Z) * scale);
+
+    // Vice Coast Scenic River (drawn before road bridges so crossings visibly span it)
+    ctx.strokeStyle = '#0e7490';
+    ctx.lineWidth = 19 * scale;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let rx = RIVER_MIN_X; rx <= RIVER_MAX_X; rx += 16) {
+      const [mrx, mrz] = toMap(rx, riverCenterZ(rx));
+      if (rx === RIVER_MIN_X) ctx.moveTo(mrx, mrz);
+      else ctx.lineTo(mrx, mrz);
+    }
+    ctx.stroke();
 
     // Piers
     ctx.fillStyle = '#926b48';
@@ -66,6 +79,16 @@ export const Minimap: React.FC<MinimapProps> = ({ hud, world }) => {
       const [hx, hz] = toMap(h.x - h.width * 0.5, h.z - h.depth * 0.5);
       if (Math.abs(hx) > maxHouseSpan || Math.abs(hz) > maxHouseSpan) continue;
       ctx.fillRect(hx, hz, h.width * scale, h.depth * scale);
+    }
+
+    // Plaza & Riverfront Fountains
+    ctx.fillStyle = '#22d3ee';
+    for (const f of world.fountains) {
+      const [fx, fz] = toMap(f.x, f.z);
+      if (Math.abs(fx) > maxHouseSpan || Math.abs(fz) > maxHouseSpan) continue;
+      ctx.beginPath();
+      ctx.arc(fx, fz, Math.max(2.2, f.radius * scale), 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Road grid + Endless Autobahn / Country Corridors
@@ -179,6 +202,14 @@ export const Minimap: React.FC<MinimapProps> = ({ hud, world }) => {
         ctx.beginPath();
         ctx.arc(ex, ez, 2.3, 0, Math.PI * 2);
         ctx.fill();
+      } else if (ent.kind === 'remote_player') {
+        ctx.fillStyle = ent.color ?? '#22d3ee';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(ex, ez, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       } else {
         ctx.fillStyle =
           ent.kind === 'boat' ? '#38bdf8' : ent.kind === 'police' ? '#ef4444' : '#e2e8f0';

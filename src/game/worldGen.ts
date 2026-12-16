@@ -1,10 +1,12 @@
 import {
   AtmosphereState,
+  CanalSpec,
   CloudSpec,
   CrosswalkSpec,
   EnterableBuildingSpec,
   FaceStyle,
   FacialHairStyle,
+  FountainSpec,
   GondolaSpec,
   GpsTarget,
   HairStyle,
@@ -14,6 +16,7 @@ import {
   PhysicsPropSpec,
   PierSpec,
   QuestSpec,
+  RiverBridgeSpec,
   RoadSegment,
   ShirtPattern,
   StreetLampSpec,
@@ -34,11 +37,126 @@ export const SEA_LEVEL = 0;
 export const CITY_ELEV = 1.6;
 export const COAST_START_X = 94;
 export const WATER_EDGE_X = 136;
+export const SOUTH_BAY_Z = 282;
+
+export const RIVER_MIN_X = -384;
+export const RIVER_MAX_X = 148;
+export const RIVER_HALF_WIDTH = 9.5;
 
 export const STREAM_STEP_METERS = 720;
 
 export const GONDOLA_BASE = { x: -322, z: -150 };
 export const GONDOLA_SUMMIT = { x: -502, z: -278 };
+
+export function riverCenterZ(x: number): number {
+  return 106 + Math.sin(x * 0.025) * 5.2;
+}
+
+export function isInRiver(x: number, z: number, halfWidth = RIVER_HALF_WIDTH): boolean {
+  return x >= RIVER_MIN_X && x <= RIVER_MAX_X && Math.abs(z - riverCenterZ(x)) <= halfWidth;
+}
+
+export const HOME_RIVER_BRIDGES: RiverBridgeSpec[] = [-344, -284, -224, -164, -104, -44, 16, 76].map((bx, i) => ({
+  id: `river-bridge-${i}`,
+  x: bx,
+  z: riverCenterZ(bx),
+  width: bx === 76 ? 14 : 12,
+  length: 28,
+  archHeight: 1.15,
+  axis: 'z',
+}));
+
+/**
+ * Deterministic check for Italian canal towns (Grado west_1, Verona west_3, Trieste north_3, etc.)
+ * so terrain carving, bridge road elevation, and boat/gondola collisions always stay synchronized.
+ */
+export function getItalianCanalAt(
+  x: number,
+  z: number,
+  margin = 0,
+): { centerX: number; centerZ: number; axis: 'x' | 'z'; halfWidth: number; minAlong: number; maxAlong: number } | null {
+  // West corridor Italian canal towns: profileIdx 1 (Grado: idx 1,4,7...) & 5 (Verona: idx 3,6,9...) -> idx % 3 !== 2
+  if (x < -550 && Math.abs(z - 16) < 120) {
+    const idx = Math.round(-x / STREAM_STEP_METERS);
+    if (idx >= 1 && idx % 3 !== 2) {
+      const cx = -idx * STREAM_STEP_METERS;
+      const cz = 16;
+      const canalZ = cz + 48;
+      if (x >= cx - 96 - margin && x <= cx + 96 + margin && Math.abs(z - canalZ) <= 7.0 + margin) {
+        return { centerX: cx, centerZ: canalZ, axis: 'x', halfWidth: 7.0, minAlong: cx - 96, maxAlong: cx + 96 };
+      }
+    }
+  }
+  // North corridor Italian canal towns: profileIdx 4 (Trieste: idx 3,6,9...) -> idx % 3 === 0
+  if (z < -550 && Math.abs(x - 16) < 120) {
+    const idx = Math.round(-z / STREAM_STEP_METERS);
+    if (idx >= 1 && idx % 3 === 0) {
+      const cx = 16;
+      const cz = -idx * STREAM_STEP_METERS;
+      const canalX = cx + 48;
+      if (z >= cz - 96 - margin && z <= cz + 96 + margin && Math.abs(x - canalX) <= 7.0 + margin) {
+        return { centerX: canalX, centerZ: cz, axis: 'z', halfWidth: 7.0, minAlong: cz - 96, maxAlong: cz + 96 };
+      }
+    }
+  }
+  return null;
+}
+
+export function getBridgeElevationAt(
+  x: number,
+  z: number,
+  extraBridges?: ReadonlyArray<RiverBridgeSpec>,
+): number | null {
+  for (const b of HOME_RIVER_BRIDGES) {
+    if (Math.abs(x - b.x) <= b.width * 0.5 + 0.8 && Math.abs(z - b.z) <= b.length * 0.5) {
+      const t = (z - b.z) / (b.length * 0.5);
+      return CITY_ELEV + Math.max(0, Math.cos(t * Math.PI * 0.5)) * b.archHeight;
+    }
+  }
+
+  // Italian Canal Arched Bridges (3 crossings per canal town at -48, 0, +48)
+  if (x < -550 && Math.abs(z - 64) <= 10.5) {
+    const idx = Math.round(-x / STREAM_STEP_METERS);
+    if (idx >= 1 && idx % 3 !== 2) {
+      const cx = -idx * STREAM_STEP_METERS;
+      for (const bx of [cx - 48, cx, cx + 48]) {
+        if (Math.abs(x - bx) <= 6.0) {
+          const t = (z - 64) / 10.5;
+          return CITY_ELEV + Math.max(0, Math.cos(t * Math.PI * 0.5)) * 1.15;
+        }
+      }
+    }
+  }
+  if (z < -550 && Math.abs(x - 64) <= 10.5) {
+    const idx = Math.round(-z / STREAM_STEP_METERS);
+    if (idx >= 1 && idx % 3 === 0) {
+      const cz = -idx * STREAM_STEP_METERS;
+      for (const bz of [cz - 48, cz, cz + 48]) {
+        if (Math.abs(z - bz) <= 6.0) {
+          const t = (x - 64) / 10.5;
+          return CITY_ELEV + Math.max(0, Math.cos(t * Math.PI * 0.5)) * 1.15;
+        }
+      }
+    }
+  }
+
+  if (extraBridges) {
+    for (const b of extraBridges) {
+      if (b.axis === 'z') {
+        if (Math.abs(x - b.x) <= b.width * 0.5 + 0.6 && Math.abs(z - b.z) <= b.length * 0.5) {
+          const t = (z - b.z) / (b.length * 0.5);
+          return CITY_ELEV + Math.max(0, Math.cos(t * Math.PI * 0.5)) * b.archHeight;
+        }
+      } else {
+        if (Math.abs(z - b.z) <= b.width * 0.5 + 0.6 && Math.abs(x - b.x) <= b.length * 0.5) {
+          const t = (x - b.x) / (b.length * 0.5);
+          return CITY_ELEV + Math.max(0, Math.cos(t * Math.PI * 0.5)) * b.archHeight;
+        }
+      }
+    }
+  }
+  return null;
+}
 
 export const WEAPON_CATALOG: Record<Exclude<WeaponId, 'unarmed'>, WeaponSpec> = {
   knife: {
@@ -135,21 +253,22 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 
 /**
  * Single source-of-truth terrain heightfield:
- * - Flat urban Vice Coast grid (-300..94 in X, -245..224 in Z)
+ * - Expanded flat urban Vice Coast grid (-300..94 in X, -300..282 in Z)
+ * - Carved navigable Vice Coast River around z ≈ 106 emptying into Leonida Bay
+ * - Carved Italian Canals inside Grado, Trieste & Verona
  * - Snow-capped Mount Leonida Ski Peak at (-502, -278) rising smoothly up to ~74m with ski run east toward Base (-322, -156)
- * - Smooth drivable West Highway & North Spine Highway leading endlessly into streamed towns
  */
 export function groundHeightAt(x: number, z: number): number {
   let h = CITY_ELEV;
 
-  // East Ocean & South Bay (around Vice Coast only)
+  // East Ocean & Expanded South Bay (around Vice Coast only)
   if (x > COAST_START_X && z > -420) {
     const tCoast = smoothstep(COAST_START_X, WATER_EDGE_X + 28, x);
     h = CITY_ELEV * (1 - tCoast) + -8.5 * tCoast;
   }
 
-  if (z > 224) {
-    const tSouth = smoothstep(224, 276, z);
+  if (z > SOUTH_BAY_Z) {
+    const tSouth = smoothstep(SOUTH_BAY_Z, SOUTH_BAY_Z + 52, z);
     h = Math.min(h, CITY_ELEV * (1 - tSouth) + -8.5 * tSouth);
   }
 
@@ -162,16 +281,14 @@ export function groundHeightAt(x: number, z: number): number {
     h = Math.max(h, CITY_ELEV + skiFactor * 64.0);
   }
 
-  // Beyond core city into outer foothills / endless corridors:
-  // Flatten along endless highway spines (x=16 North or z=16 West) and keep Ski Base Village (-336..94) dead flat
-  const onWestCorridorRoad = x < -336 && Math.abs(z - 16) < 22;
-  const onNorthCorridorRoad = z < -245 && Math.abs(x - 16) < 22;
+  // Beyond core city into outer foothills / endless corridors
+  const onWestCorridorRoad = x < -358 && Math.abs(z - 16) < 22;
+  const onNorthCorridorRoad = z < -305 && Math.abs(x - 16) < 22;
 
-  const westBeyond = x < -336 && x > -720 ? smoothstep(-336, -640, x) : 0;
+  const westBeyond = x < -358 && x > -720 ? smoothstep(-358, -640, x) : 0;
   const coastFade = x > 55 ? 1 - smoothstep(55, 118, x) : 1;
-  const northBeyond = z < -245 && z > -720 ? smoothstep(-245, -620, z) * coastFade : 0;
+  const northBeyond = z < -305 && z > -720 ? smoothstep(-305, -620, z) * coastFade : 0;
 
-  // Streamed town hubs every 720m stay flat so buildings/streets/signs sit cleanly!
   let townFlatten = 1;
   if (z < -480 && Math.abs(x - 16) < 160) {
     const modZ = Math.abs((((-z) % STREAM_STEP_METERS) + STREAM_STEP_METERS) % STREAM_STEP_METERS);
@@ -184,8 +301,8 @@ export function groundHeightAt(x: number, z: number): number {
     if (distTownX < 145) townFlatten = Math.min(townFlatten, smoothstep(105, 145, distTownX));
   }
 
-  const westHwyRamp = x < -336 && x >= -620 && Math.abs(z - 16) < 22
-    ? (x < -560 ? (1 - smoothstep(-560, -620, x)) : smoothstep(-336, -540, x)) * 22.0
+  const westHwyRamp = x < -358 && x >= -620 && Math.abs(z - 16) < 22
+    ? (x < -560 ? (1 - smoothstep(-560, -620, x)) : smoothstep(-358, -540, x)) * 22.0
     : 0;
 
   const westPassBlend = smoothstep(9, 26, Math.abs(z - 16));
@@ -200,17 +317,59 @@ export function groundHeightAt(x: number, z: number): number {
     h = Math.max(h, CITY_ELEV + Math.max(peakHeight, westHwyRamp));
   }
 
-  // Ensure roadside foothills along infinite North & West corridors stay scenic without burying the road
   if (onWestCorridorRoad && x < -620) h = CITY_ELEV;
   if (onNorthCorridorRoad) h = CITY_ELEV;
+
+  // Carve Vice Coast Scenic River (West foothills -> Leonida Bay)
+  if (x >= RIVER_MIN_X - 8 && x <= RIVER_MAX_X + 16) {
+    const rDist = Math.abs(z - riverCenterZ(x));
+    if (rDist < 13.8) {
+      const bankT = 1 - smoothstep(8.2, 13.8, rDist);
+      const sourceT = smoothstep(RIVER_MIN_X - 8, RIVER_MIN_X + 12, x);
+      const riverDepth = -2.4;
+      h = Math.min(h, CITY_ELEV * (1 - bankT * sourceT) + riverDepth * (bankT * sourceT));
+    }
+  }
+
+  // Carve Italian Canals (Grado, Trieste, Verona)
+  const canal = getItalianCanalAt(x, z, 1.5);
+  if (canal) {
+    const dPerp = canal.axis === 'x' ? Math.abs(z - canal.centerZ) : Math.abs(x - canal.centerX);
+    if (dPerp <= canal.halfWidth + 1.5) {
+      const tCanal = 1 - smoothstep(canal.halfWidth - 0.8, canal.halfWidth + 1.5, dPerp);
+      h = Math.min(h, CITY_ELEV * (1 - tCanal) + -1.85 * tCanal);
+    }
+  }
 
   return h;
 }
 
 /**
- * 5-component directional ocean swell matching GPU ocean shader in textures.ts.
+ * Walkable / drivable surface elevation: returns arched bridge deck height over river/canals,
+ * otherwise groundHeightAt(x, z). Boats & water checks still use groundHeightAt(x, z) directly.
+ */
+export function surfaceHeightAt(x: number, z: number, extraBridges?: ReadonlyArray<RiverBridgeSpec>): number {
+  const bridgeH = getBridgeElevationAt(x, z, extraBridges);
+  if (bridgeH !== null) return bridgeH;
+  return groundHeightAt(x, z);
+}
+
+/**
+ * 5-component directional ocean swell matching GPU ocean shader in textures.ts,
+ * automatically damped into gentle calm ripples inside the Vice Coast River and Italian Canals.
  */
 export function waveHeightAt(x: number, z: number, time: number): number {
+  if (isInRiver(x, z, 16) || getItalianCanalAt(x, z, 6)) {
+    const oceanBlend = x > 134 && z < 282 ? smoothstep(134, 154, x) : 0;
+    const calm = SEA_LEVEL + Math.sin(x * 0.25 + z * 0.2 + time * 2.1) * 0.04;
+    if (oceanBlend <= 0.001) return calm;
+    const w1 = Math.sin(x * 0.055 + z * 0.02 + time * 1.35) * 0.44;
+    const w2 = Math.cos(z * 0.075 - x * 0.025 - time * 1.1) * 0.32;
+    const w3 = Math.sin((x + z) * 0.14 + time * 2.05) * 0.18;
+    const w4 = Math.cos((x * 0.24 - z * 0.19) + time * 2.75) * 0.09;
+    const w5 = Math.sin(x * 0.42 + z * 0.38 - time * 3.4) * 0.04;
+    return calm * (1 - oceanBlend) + (SEA_LEVEL + w1 + w2 + w3 + w4 + w5) * oceanBlend;
+  }
   const w1 = Math.sin(x * 0.055 + z * 0.02 + time * 1.35) * 0.44;
   const w2 = Math.cos(z * 0.075 - x * 0.025 - time * 1.1) * 0.32;
   const w3 = Math.sin((x + z) * 0.14 + time * 2.05) * 0.18;
@@ -233,10 +392,11 @@ export function isOnRoad(x: number, z: number, roads: ReadonlyArray<RoadSegment>
 }
 
 export function getDistrictName(x: number, z: number): string {
-  if (x > 134 || z > 246) return 'Leonida Bay';
+  if (x > 134 || z > SOUTH_BAY_Z + 8) return 'Leonida Bay';
+  if (isInRiver(x, z, 12)) return 'Vice River';
   if (x > 92) return 'Vice Beach';
   if (x < -340) return 'Mount Leonida Summit';
-  if (z < -240 || x < -260) return 'Pinecrest Forest';
+  if (z < -300 || x < -260) return 'Pinecrest Forest';
   if (x >= -104 && x <= 20 && z >= -44 && z <= 76) return 'Neon Downtown';
   if (x < -104 && z > 76) return 'Little Havana Turf';
   if (x > 20) return 'Ocean Drive';
@@ -388,9 +548,9 @@ function buildInteriorWallColliders(
 export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
   const rng = mulberry32(seed);
 
-  // 1. Vast Expanded 7x7 Road Grid + Out-of-Town Pine Forest & Drivable Mountain Summit Highway
-  const nsCols = [-284, -224, -164, -104, -44, 16, 76];
-  const ewRows = [-224, -164, -104, -44, 16, 76, 136, 196];
+  // 1. Expanded City Road Grid + North, West & South Suburbs + Drivable Mountain Summit Highway
+  const nsCols = [-344, -284, -224, -164, -104, -44, 16, 76];
+  const ewRows = [-224, -164, -104, -44, 16, 76, 136, 196, 256];
   const roads: RoadSegment[] = [];
 
   for (const x of nsCols) {
@@ -398,9 +558,9 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     const isSpine = x === 16;
     roads.push({
       x0: x,
-      z0: isSpine ? -460 : -234,
+      z0: isSpine ? -460 : x >= -284 ? -284 : -104,
       x1: x,
-      z1: 210,
+      z1: 256,
       width: isOceanBlvd ? 14 : 12,
       isMainAvenue: isOceanBlvd || isSpine || x === -44 || x === -104,
       hasDarkSection: x <= -164,
@@ -411,9 +571,9 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     const isCross = z === 16;
     const isSkiRoad = z === -164;
     roads.push({
-      x0: isCross ? -560 : isSkiRoad ? -316 : -296,
+      x0: isCross ? -560 : isSkiRoad ? -316 : z >= -104 ? -344 : -284,
       z0: z,
-      x1: 82,
+      x1: 76,
       z1: z,
       width: isSkiRoad ? 14 : 12,
       isMainAvenue: isCross || isSkiRoad || z === -44 || z === 76,
@@ -421,6 +581,17 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
       isMountainRoad: isCross,
     });
   }
+
+  // North Neighborhood Cross Street (connects N-S avenues cleanly across -284..76)
+  roads.push({
+    x0: -284,
+    z0: -284,
+    x1: 76,
+    z1: -284,
+    width: 12,
+    isMainAvenue: false,
+    hasDarkSection: false,
+  });
 
   // Zebra Crosswalks & Traffic Signals ("Ampeln") at downtown & ocean intersections
   const crosswalks: CrosswalkSpec[] = [];
@@ -445,6 +616,17 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
       );
     }
   }
+
+  const bridges: RiverBridgeSpec[] = HOME_RIVER_BRIDGES;
+
+  // Scenic City & Riverfront Fountains
+  const fountains: FountainSpec[] = [
+    { id: 'fnt-downtown-1', x: -14, y: CITY_ELEV, z: 46, radius: 3.4, style: 'plaza' },
+    { id: 'fnt-downtown-2', x: -74, y: CITY_ELEV, z: -14, radius: 3.2, style: 'plaza' },
+    { id: 'fnt-river-east-n', x: 46, y: CITY_ELEV, z: 88, radius: 3.0, style: 'riverfront' },
+    { id: 'fnt-river-east-s', x: 46, y: CITY_ELEV, z: 127, radius: 3.0, style: 'riverfront' },
+    { id: 'fnt-river-west', x: -134, y: CITY_ELEV, z: 88, radius: 3.0, style: 'riverfront' },
+  ];
 
   // 2. Piers extending over the water
   const piers: PierSpec[] = [
@@ -599,7 +781,7 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     },
   ];
 
-  // 4. Expanded City Houses & Skyscrapers across the 6x7 City Block Grid
+  // 4. Expanded City Houses & Skyscrapers across All Urban Blocks (with Backyard Pools!)
   const houses: HouseLotSpec[] = [];
   const wallPalettes: Record<HouseStyle, string[]> = {
     artdeco: ['#f5e6c8', '#f3c6dc', '#bcece3', '#f5da93', '#cce5f5'],
@@ -614,30 +796,28 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     tower: ['#1e293b', '#0f172a', '#334155'],
   };
 
-  const blockXs = [-254, -194, -134, -74, -14, 46];
-  const blockZs = [-194, -134, -74, -14, 46, 106, 166];
+  const blockXs = [-314, -254, -194, -134, -74, -14, 46];
+  // Block row z = 106 is reserved for the navigable Vice Coast River + riverfront parks!
+  const blockZs = [-254, -194, -134, -74, -14, 46, 166, 226];
   let lotCounter = 0;
 
   for (let bz = 0; bz < blockZs.length; bz++) {
     for (let bx = 0; bx < blockXs.length; bx++) {
       const cx = blockXs[bx];
       const cz = blockZs[bz];
-      const isDowntown = (bx === 3 || bx === 4) && (bz === 3 || bz === 4);
-      const isCoastal = bx === 5;
-      const isOuter = bx <= 1 || bz <= 1 || bz === 6;
+      // Keep NW Ski Resort Base, Parkplatz, Chalet & Mount Leonida foothills open (x = -314, z <= -134)
+      if (cx === -314 && cz <= -134) continue;
 
-      // Dense blocks downtown/coastal, 2 lots per block in suburbs so it scales cleanly
-      const subOffsets: Array<[number, number, number]> = isOuter
-        ? [
-            [-11, -11, 0],
-            [11, 11, Math.PI],
-          ]
-        : [
-            [-11, -11, 0],
-            [11, -11, Math.PI / 2],
-            [-11, 11, -Math.PI / 2],
-            [11, 11, Math.PI],
-          ];
+      const isDowntown = (cx === -74 || cx === -14) && (cz === -14 || cz === 46);
+      const isCoastal = cx === 46;
+
+      // Full 4-house neighborhood blocks (North half faces North street, South half faces South street -> backyards face inward!)
+      const subOffsets: Array<[number, number, number]> = [
+        [-12, -13.5, Math.PI],
+        [12, -13.5, Math.PI],
+        [-12, 13.5, 0],
+        [12, 13.5, 0],
+      ];
 
       for (const [ox, oz, baseYaw] of subOffsets) {
         const hx = cx + ox;
@@ -647,6 +827,10 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
           (b) => Math.abs(hx - b.x) < b.width * 0.68 + 6 && Math.abs(hz - b.z) < b.depth * 0.68 + 6,
         );
         if (overlapsShop) continue;
+        const overlapsFountain = fountains.some(
+          (f) => Math.hypot(hx - f.x, hz - f.z) < f.radius + 9.0,
+        );
+        if (overlapsFountain) continue;
 
         let style: HouseStyle = 'bungalow';
         if (isDowntown) {
@@ -672,8 +856,19 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
         const wCols = wallPalettes[style];
         const rCols = roofPalettes[style];
         const groundY = groundHeightAt(hx, hz);
-        const hasGarden = style !== 'tower' && !isOuter;
-        const hasSprinkler = hasGarden && rng() < 0.55;
+        const hasGarden = style !== 'tower';
+        const poolLocalX = 0;
+        const poolLocalZ = -(depth * 0.5 + 3.6);
+        const cosY = Math.cos(baseYaw);
+        const sinY = Math.sin(baseYaw);
+        const poolWX = hx + poolLocalX * cosY + poolLocalZ * sinY;
+        const poolWZ = hz - poolLocalX * sinY + poolLocalZ * cosY;
+        const poolClear =
+          !isOnRoad(poolWX, poolWZ, roads, 3.2) &&
+          !isInRiver(poolWX, poolWZ, 13.5) &&
+          !fountains.some((f) => Math.hypot(poolWX - f.x, poolWZ - f.z) < f.radius + 4.5);
+        const hasPool = hasGarden && poolClear && rng() < 0.65;
+        const hasSprinkler = hasGarden && !hasPool && rng() < 0.45;
         const sOffX = Math.cos(baseYaw) * (width * 0.5 + 2.1);
         const sOffZ = -Math.sin(baseYaw) * (depth * 0.5 + 2.1);
 
@@ -691,6 +886,9 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
           trimColor: style === 'artdeco' ? rCols[Math.floor(rng() * rCols.length)] : '#cbd5e1',
           roofColor: rCols[Math.floor(rng() * rCols.length)],
           hasGarden,
+          hasPool,
+          poolLocalX: hasPool ? poolLocalX : undefined,
+          poolLocalZ: hasPool ? poolLocalZ : undefined,
           hasSprinkler,
           sprinklerX: hx + (ox < 0 ? -width * 0.42 : width * 0.42) * 0.6 + sOffX * 0.25,
           sprinklerZ: hz + (oz < 0 ? -depth * 0.42 : depth * 0.42) * 0.6 + sOffZ * 0.25,
@@ -707,6 +905,9 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     for (const b of buildings) {
       if (Math.abs(px - b.x) < b.width * 0.65 + pad && Math.abs(pz - b.z) < b.depth * 0.65 + pad) return true;
     }
+    for (const f of fountains) {
+      if (Math.hypot(px - f.x, pz - f.z) < f.radius + pad + 1.5) return true;
+    }
     return false;
   };
 
@@ -714,13 +915,16 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
   const trees: TreeSpec[] = [];
   let treeIdx = 0;
 
-  for (let z = -210; z <= 200; z += 18) {
+  for (let z = -210; z <= 258; z += 18) {
     if (ewRows.some((ez) => Math.abs(z - ez) < 9)) continue;
     const tx = 86;
+    if (isInRiver(tx, z, 14.5)) continue;
+    const ty = groundHeightAt(tx, z);
+    if (ty <= SEA_LEVEL + 0.35) continue;
     trees.push({
       id: `tree-${treeIdx++}`,
       x: tx,
-      y: groundHeightAt(tx, z),
+      y: ty,
       z,
       kind: 'palm',
       scale: 0.92 + rng() * 0.26,
@@ -729,10 +933,11 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     });
   }
 
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < 56; i++) {
     const tx = 96 + rng() * 14;
-    const tz = -210 + rng() * 410;
+    const tz = -210 + rng() * 468;
     if (Math.abs(tz - 42) < 8 || Math.abs(tz - -26) < 8 || Math.abs(tz - 148) < 8) continue;
+    if (isInRiver(tx, tz, 15.0)) continue;
     const ty = groundHeightAt(tx, tz);
     if (ty <= SEA_LEVEL + 0.35) continue;
     trees.push({
@@ -747,15 +952,56 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     });
   }
 
-  // Dense Pinecrest Forest in Northern & Western foothills & mountain slopes (skipping highway passes, piste, Parkplatz & Summit!)
+  // South Bay Waterfront & Vice Riverfront Promenade Palms so shoreline parks feel lush and finished
+  for (let px = -326; px <= 64; px += 24) {
+    if (nsCols.some((rx) => Math.abs(px - rx) < 10)) continue;
+    const pz = 270;
+    const ty = groundHeightAt(px, pz);
+    if (ty > SEA_LEVEL + 0.4 && !overlapsStructure(px, pz, 2.5)) {
+      trees.push({
+        id: `tree-${treeIdx++}`,
+        x: px,
+        y: ty,
+        z: pz,
+        kind: 'palm',
+        scale: 0.9 + rng() * 0.25,
+        yaw: rng() * Math.PI * 2,
+        tintHex: rng() < 0.5 ? '#22c55e' : '#4ade80',
+      });
+    }
+  }
+  for (let px = -320; px <= 62; px += 30) {
+    if (nsCols.some((rx) => Math.abs(px - rx) < 12)) continue;
+    for (const side of [-18.5, 18.5]) {
+      const pz = riverCenterZ(px) + side;
+      if (isOnRoad(px, pz, roads, 4.5) || isInRiver(px, pz, 14.2) || overlapsStructure(px, pz, 3.0)) continue;
+      const ty = groundHeightAt(px, pz);
+      if (ty > SEA_LEVEL + 0.4) {
+        trees.push({
+          id: `tree-${treeIdx++}`,
+          x: px,
+          y: ty,
+          z: pz,
+          kind: 'palm',
+          scale: 0.88 + rng() * 0.24,
+          yaw: rng() * Math.PI * 2,
+          tintHex: rng() < 0.5 ? '#16a34a' : '#22c55e',
+        });
+      }
+    }
+  }
+
+  // Dense Pinecrest Forest in Northern & Western foothills & mountain slopes (skipping urban blocks, highway passes, river, piste, Parkplatz & Summit!)
   const pisteDx = GONDOLA_BASE.x - GONDOLA_SUMMIT.x;
   const pisteDz = GONDOLA_BASE.z - GONDOLA_SUMMIT.z;
   const pisteLenSq = Math.max(1, pisteDx * pisteDx + pisteDz * pisteDz);
-  for (let i = 0; i < 220; i++) {
+  for (let i = 0; i < 235; i++) {
     const inWestForest = rng() < 0.55;
-    const tx = inWestForest ? -620 + rng() * 310 : -520 + rng() * 590;
+    const tx = inWestForest ? -620 + rng() * 270 : -520 + rng() * 590;
     const tz = inWestForest ? -460 + rng() * 680 : -600 + rng() * 340;
+    if (tx >= -354 && tx <= 86 && tz >= -292 && tz <= 264) continue; // Keep expanded Vice Coast city blocks clean
     if (isOnRoad(tx, tz, roads, 7)) continue;
+    if (isInRiver(tx, tz, 15.0)) continue;
     if (Math.abs(tz - 16) < 16 && tx < -300) continue; // Keep Mount Leonida switchback road clear!
     if (Math.abs(tx - 16) < 16 && tz < -230) continue;
     if (Math.abs(tx - (GONDOLA_BASE.x + 20)) < 15 && Math.abs(tz - -184) < 13) continue; // Keep Ski Chalet clearing open
@@ -781,20 +1027,22 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     });
   }
 
-  // 6. Street Lamps (City Grid + Pinecrest Forest Highway)
+  // 6. Street Lamps (Expanded City Grid + Western Suburbs + Ocean Blvd)
   const lamps: StreetLampSpec[] = [];
   let lampIdx = 0;
-  for (const x of [-104, -44, 16, 76]) {
-    for (let z = -208; z <= 198; z += 44) {
+  for (const x of [-344, -224, -104, -44, 16, 76]) {
+    const startZ = x === -344 ? -86 : -268;
+    for (let z = startZ; z <= 252; z += 44) {
       const lx = x + (x === 76 ? 8.2 : 6.8);
+      if (isInRiver(lx, z, 13.5)) continue;
       if (isOnRoad(lx, z, roads, -0.5) || overlapsStructure(lx, z, 0.8)) continue;
       lamps.push({
         id: `lamp-${lampIdx++}`,
         x: lx,
-        y: groundHeightAt(lx, z),
+        y: surfaceHeightAt(lx, z),
         z,
         yaw: Math.PI,
-        isDimStreet: x === -104,
+        isDimStreet: x <= -104,
         bulbColor: x === 76 ? '#fef08a' : '#fde68a',
       });
     }
@@ -925,6 +1173,28 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     });
   }
 
+  // Moored & Cruising Venetian Gondolas in open spans between bridges on the Vice Coast River!
+  const riverGondolas: Array<{ x: number; z: number; yaw: number; color: string; isTraffic: boolean; dir?: 1 | -1 }> = [
+    { x: -18, z: riverCenterZ(-18) - 4.8, yaw: Math.PI / 2, color: '#0f172a', isTraffic: false },
+    { x: 46, z: riverCenterZ(46) - 4.8, yaw: -Math.PI / 2, color: '#18181b', isTraffic: false },
+    { x: -134, z: riverCenterZ(-134) + 1.8, yaw: Math.PI / 2, color: '#111827', isTraffic: true, dir: 1 },
+    { x: -74, z: riverCenterZ(-74) - 2.0, yaw: -Math.PI / 2, color: '#09090b', isTraffic: true, dir: -1 },
+  ];
+  for (const g of riverGondolas) {
+    vehicles.push({
+      id: `veh-${vehIdx++}`,
+      kind: 'venetian_gondola',
+      x: g.x,
+      y: SEA_LEVEL,
+      z: g.z,
+      yaw: g.yaw,
+      bodyColor: g.color,
+      isTraffic: g.isTraffic,
+      laneAxis: 'x',
+      laneDir: g.dir ?? 1,
+    });
+  }
+
   // 8. Pedestrians, Town Workers, Shop Clerks & Rival Street Gangs (Diverse faces, outfits & voices!)
   const pedestrians: PedestrianSpawnSpec[] = [];
   const shirts = ['#ec4899', '#38bdf8', '#facc15', '#4ade80', '#f97316', '#f8fafc', '#a855f7', '#ef4444', '#14b8a6', '#6366f1'];
@@ -1022,10 +1292,10 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     { x: -36, z: 38, crew: 'vipers', axis: 'x' },
     { x: -30, z: 44, crew: 'vipers', axis: 'z' },
     { x: -24, z: 54, crew: 'vipers', axis: 'x' },
-    { x: -124, z: 96, crew: 'kings', axis: 'z' },
-    { x: -130, z: 102, crew: 'kings', axis: 'x' },
-    { x: -118, z: 112, crew: 'kings', axis: 'z' },
-    { x: -136, z: 118, crew: 'kings', axis: 'x' },
+    { x: -124, z: 86, crew: 'kings', axis: 'z' },
+    { x: -130, z: 144, crew: 'kings', axis: 'x' },
+    { x: -118, z: 90, crew: 'kings', axis: 'z' },
+    { x: -136, z: 148, crew: 'kings', axis: 'x' },
   ];
   for (const g of gangSpots) {
     pedestrians.push({
@@ -1144,7 +1414,8 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     { id: 'gondola', name: 'Alpine Ski Resort & Gondola', x: GONDOLA_BASE.x, z: GONDOLA_BASE.z, district: 'Monte Leonida Ski Resort', kind: 'gondola' },
     { id: 'punsch', name: 'Summit Punsch Ski Hut', x: -489, z: -265, district: 'Mount Leonida Summit', kind: 'punsch_shop' },
     { id: 'graz', name: 'Graz Town (North Hwy)', x: 16, z: -STREAM_STEP_METERS, district: 'Graz Alpine Town', kind: 'landmark' },
-    { id: 'grado', name: 'Grado, Italy (West Autobahn)', x: -STREAM_STEP_METERS, z: 16, district: 'Grado Riviera, Italy', kind: 'landmark' },
+    { id: 'grado', name: 'Grado, Italy (Canals & Gondolas)', x: -STREAM_STEP_METERS, z: 16, district: 'Grado Riviera, Italy', kind: 'landmark' },
+    { id: 'river_fountain', name: 'Vice Riverfront & Gondola Dock', x: 46, z: 127, district: 'Vice River', kind: 'landmark' },
     { id: 'pier', name: 'Starfish Boat Pier', x: 146, z: 42, district: 'Vice Beach', kind: 'landmark' },
     { id: 'gangturf', name: 'Neon Vipers Turf', x: -34, z: 38, district: 'Neon Downtown', kind: 'landmark' },
   ];
@@ -1233,6 +1504,8 @@ export function generateWorldBlueprint(seed = 2026): WorldBlueprint {
     props,
     clouds,
     piers,
+    fountains,
+    bridges,
     gondola,
     gpsTargets,
     quests,
@@ -1244,7 +1517,11 @@ export function resolveWorldCollision(
   nextX: number,
   nextZ: number,
   radius: number,
-  world: Pick<WorldBlueprint, 'halfSize' | 'houses' | 'buildings' | 'trees' | 'piers'>,
+  world: Pick<WorldBlueprint, 'halfSize' | 'houses' | 'buildings' | 'trees' | 'piers'> & {
+    fountains?: ReadonlyArray<FountainSpec>;
+    bridges?: ReadonlyArray<RiverBridgeSpec>;
+    canals?: ReadonlyArray<CanalSpec>;
+  },
   isBoat: boolean,
   allowSwim = false,
 ): { x: number; z: number; hitStructure: boolean; hitTree: boolean } {
@@ -1271,10 +1548,53 @@ export function resolveWorldCollision(
 
   if (isBoat) {
     const h = groundHeightAt(x, z);
-    if (h > -1.0) {
-      if (x < 150 && z < 248) {
-        if (150 - x < 248 - z) x = 150;
-        else z = 248;
+    if (h > -0.65) {
+      // Check Vice Coast River channel first so river vessels navigate smoothly without snapping to Bay
+      if (x >= RIVER_MIN_X - 8 && x <= RIVER_MAX_X + 12 && Math.abs(z - riverCenterZ(x)) < 26) {
+        const clampedX = Math.max(RIVER_MIN_X + 6, Math.min(RIVER_MAX_X + 20, x));
+        const rc = riverCenterZ(clampedX);
+        const maxPerp = 7.0;
+        const clampedZ = Math.max(rc - maxPerp, Math.min(rc + maxPerp, z));
+        x = clampedX;
+        z = clampedZ;
+        hitStructure = true;
+        return { x, z, hitStructure, hitTree };
+      }
+
+      // Check active or deterministic Italian Canals
+      let canalHandled = false;
+      const explicitCanal = world.canals?.find((c) => {
+        if (c.axis === 'x') {
+          return x >= c.x0 - 20 && x <= c.x1 + 20 && Math.abs(z - c.z0) < 26;
+        }
+        return z >= c.z0 - 20 && z <= c.z1 + 20 && Math.abs(x - c.x0) < 26;
+      });
+      if (explicitCanal) {
+        if (explicitCanal.axis === 'x') {
+          x = Math.max(explicitCanal.x0 + 5, Math.min(explicitCanal.x1 - 5, x));
+          z = Math.max(explicitCanal.z0 - (explicitCanal.width * 0.5 - 1.8), Math.min(explicitCanal.z0 + (explicitCanal.width * 0.5 - 1.8), z));
+        } else {
+          z = Math.max(explicitCanal.z0 + 5, Math.min(explicitCanal.z1 - 5, z));
+          x = Math.max(explicitCanal.x0 - (explicitCanal.width * 0.5 - 1.8), Math.min(explicitCanal.x0 + (explicitCanal.width * 0.5 - 1.8), x));
+        }
+        canalHandled = true;
+      } else {
+        const ic = getItalianCanalAt(x, z, 24);
+        if (ic) {
+          if (ic.axis === 'x') {
+            x = Math.max(ic.minAlong + 5, Math.min(ic.maxAlong - 5, x));
+            z = Math.max(ic.centerZ - (ic.halfWidth - 1.8), Math.min(ic.centerZ + (ic.halfWidth - 1.8), z));
+          } else {
+            z = Math.max(ic.minAlong + 5, Math.min(ic.maxAlong - 5, z));
+            x = Math.max(ic.centerX - (ic.halfWidth - 1.8), Math.min(ic.centerX + (ic.halfWidth - 1.8), x));
+          }
+          canalHandled = true;
+        }
+      }
+
+      if (!canalHandled && x < 150 && z < SOUTH_BAY_Z + 12) {
+        if (150 - x < SOUTH_BAY_Z + 12 - z) x = 150;
+        else z = SOUTH_BAY_Z + 12;
       }
       hitStructure = true;
     }
@@ -1284,12 +1604,27 @@ export function resolveWorldCollision(
   const onPier = world.piers.some(
     (p) => Math.abs(x - p.x) < p.length * 0.5 && Math.abs(z - p.z) < p.width * 0.5,
   );
-  // Cars keep out of deep ocean water; swimming players wade & swim freely!
-  if (!onPier && !allowSwim) {
+  const onBridge = getBridgeElevationAt(x, z, world.bridges) !== null;
+  // Cars keep out of deep ocean, river & canal water (bridges & piers stay open; swimming players wade freely!)
+  if (!onPier && !onBridge && !allowSwim) {
     const h = groundHeightAt(x, z);
     if (h < -0.55) {
-      if (x > 132) x = 132;
-      if (z > 246) z = 246;
+      if (x >= RIVER_MIN_X - 8 && x <= RIVER_MAX_X && Math.abs(z - riverCenterZ(x)) < 20) {
+        const rc = riverCenterZ(x);
+        z = z >= rc ? rc + 12.2 : rc - 12.2;
+      } else {
+        const ic = getItalianCanalAt(x, z, 8);
+        if (ic) {
+          if (ic.axis === 'x') {
+            z = z >= ic.centerZ ? ic.centerZ + ic.halfWidth + 1.2 : ic.centerZ - ic.halfWidth - 1.2;
+          } else {
+            x = x >= ic.centerX ? ic.centerX + ic.halfWidth + 1.2 : ic.centerX - ic.halfWidth - 1.2;
+          }
+        } else {
+          if (x > 132) x = 132;
+          if (z > SOUTH_BAY_Z + 4) z = SOUTH_BAY_Z + 4;
+        }
+      }
       hitStructure = true;
     }
   }
@@ -1324,6 +1659,27 @@ export function resolveWorldCollision(
   for (const b of world.buildings) {
     for (const wall of b.wallColliders) {
       pushOutAABB(wall.x, wall.z, wall.width, wall.depth);
+    }
+  }
+
+  // Circular collision for Town & Riverfront Fountains
+  if (world.fountains) {
+    for (const f of world.fountains) {
+      const minD = f.radius + 0.35 + radius;
+      const dx = x - f.x;
+      const dz = z - f.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minD * minD) {
+        hitStructure = true;
+        const dist = Math.sqrt(dSq);
+        if (dist > 0.0001) {
+          const push = minD - dist;
+          x += (dx / dist) * push;
+          z += (dz / dist) * push;
+        } else {
+          x = f.x + minD;
+        }
+      }
     }
   }
 

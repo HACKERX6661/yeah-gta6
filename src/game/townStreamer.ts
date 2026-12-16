@@ -1,14 +1,18 @@
 import {
+  CanalSpec,
   EnterableBuildingSpec,
+  FountainSpec,
   HighwayRoadMode,
   HouseLotSpec,
+  RiverBridgeSpec,
   RoadSegment,
   StreetLampSpec,
   TownChunkSpec,
   TreeSpec,
+  VehicleSpawnSpec,
   WallCollider,
 } from './types';
-import { CITY_ELEV, STREAM_STEP_METERS, groundHeightAt, mulberry32 } from './worldGen';
+import { CITY_ELEV, SEA_LEVEL, STREAM_STEP_METERS, groundHeightAt, mulberry32 } from './worldGen';
 
 export interface TownSavedState {
   robbedStations: Record<string, number>;
@@ -126,6 +130,60 @@ export function generateTownChunk(corridor: 'north' | 'west', index: number): To
   const centerX = corridor === 'north' ? 16 : -index * STREAM_STEP_METERS;
   const centerZ = corridor === 'north' ? -index * STREAM_STEP_METERS : 16;
 
+  const hasEwCanal = (profile.name === 'Grado, Italy' || profile.name === 'Verona') && corridor === 'west';
+  const hasNsCanal = profile.name === 'Trieste' && corridor === 'north';
+
+  let canal: CanalSpec | undefined;
+  const bridges: RiverBridgeSpec[] = [];
+
+  if (hasEwCanal) {
+    const canalZ = centerZ + 48;
+    for (const bx of [centerX - 48, centerX, centerX + 48]) {
+      bridges.push({
+        id: `${chunkKey}-bridge-${bx}`,
+        x: bx,
+        z: canalZ,
+        width: bx === centerX ? 11 : 10,
+        length: 21,
+        archHeight: 1.15,
+        axis: 'z',
+      });
+    }
+    canal = {
+      id: `${chunkKey}-canal`,
+      x0: centerX - 96,
+      z0: canalZ,
+      x1: centerX + 96,
+      z1: canalZ,
+      width: 14,
+      axis: 'x',
+      bridges,
+    };
+  } else if (hasNsCanal) {
+    const canalX = centerX + 48;
+    for (const bz of [centerZ - 48, centerZ, centerZ + 48]) {
+      bridges.push({
+        id: `${chunkKey}-bridge-${bz}`,
+        x: canalX,
+        z: bz,
+        width: bz === centerZ ? 11 : 10,
+        length: 21,
+        archHeight: 1.15,
+        axis: 'x',
+      });
+    }
+    canal = {
+      id: `${chunkKey}-canal`,
+      x0: canalX,
+      z0: centerZ - 96,
+      x1: canalX,
+      z1: centerZ + 96,
+      width: 14,
+      axis: 'z',
+      bridges,
+    };
+  }
+
   // Connecting highway segment from previous hub (or city edge) right into this town
   const roads: RoadSegment[] = [];
   if (corridor === 'north') {
@@ -140,7 +198,7 @@ export function generateTownChunk(corridor: 'north' | 'west', index: number): To
       hasDarkSection: roadMode === 'country',
       highwayMode: roadMode,
     });
-    // Cross streets inside town
+    // Cross streets inside town (all 3 cross the N-S canal cleanly via arched bridges when Trieste)
     for (const tz of [centerZ - 48, centerZ, centerZ + 48]) {
       roads.push({
         x0: centerX - 88,
@@ -153,6 +211,7 @@ export function generateTownChunk(corridor: 'north' | 'west', index: number): To
       });
     }
     for (const tx of [centerX - 48, centerX + 48]) {
+      if (hasNsCanal && tx === centerX + 48) continue;
       roads.push({
         x0: tx,
         z0: centerZ - 88,
@@ -187,6 +246,7 @@ export function generateTownChunk(corridor: 'north' | 'west', index: number): To
       });
     }
     for (const tz of [centerZ - 48, centerZ + 48]) {
+      if (hasEwCanal && tz === centerZ + 48) continue;
       roads.push({
         x0: centerX - 88,
         z0: tz,
@@ -328,28 +388,42 @@ export function generateTownChunk(corridor: 'north' | 'west', index: number): To
     },
   ];
 
-  // Regional houses & villas
-  const houses: HouseLotSpec[] = [];
-  const houseSlots: Array<[number, number]> = [
-    [centerX + 24, centerZ + 24],
-    [centerX + 68, centerZ - 24],
-    [centerX + 68, centerZ + 24],
-    [centerX - 68, centerZ - 24],
-    [centerX - 68, centerZ + 24],
-    [centerX - 24, centerZ - 70],
-    [centerX + 24, centerZ - 70],
-    [centerX + 24, centerZ + 70],
+  // Piazza Fountain overlooking town center / canal
+  const fountains: FountainSpec[] = [
+    {
+      id: `${chunkKey}-fountain-piazza`,
+      x: centerX + 24,
+      y: CITY_ELEV,
+      z: centerZ + 24,
+      radius: 3.3,
+      style: 'plaza',
+    },
   ];
-  houseSlots.forEach(([hx, hz], i) => {
-    const w = 11 + rng() * 5;
-    const d = 10 + rng() * 4;
+
+  // Regional houses & villas (clear of Piazza Fountain & Canal!)
+  const houses: HouseLotSpec[] = [];
+  const houseSlots: Array<[number, number, number]> = [
+    [centerX - 24, centerZ + 74, Math.PI],
+    [centerX + 24, centerZ + 74, Math.PI],
+    [centerX + 74, centerZ - 24, 0],
+    [centerX + 74, centerZ + 24, Math.PI],
+    [centerX - 68, centerZ - 24, 0],
+    [centerX - 68, centerZ + 24, Math.PI],
+    [centerX - 24, centerZ - 70, 0],
+    [centerX + 24, centerZ - 70, 0],
+    [centerX + 74, centerZ + 74, Math.PI],
+  ];
+  houseSlots.forEach(([hx, hz, yaw], i) => {
+    const w = 11 + rng() * 4.5;
+    const d = 10 + rng() * 3.5;
     const h = 5.5 + rng() * 5;
+    const hasPool = rng() < 0.6;
     houses.push({
       id: `${chunkKey}-house-${i}`,
       x: hx,
       z: hz,
       groundY: CITY_ELEV,
-      yaw: (i % 4) * (Math.PI / 2),
+      yaw,
       width: w,
       depth: d,
       height: h,
@@ -358,12 +432,95 @@ export function generateTownChunk(corridor: 'north' | 'west', index: number): To
       trimColor: '#ffffff',
       roofColor: profile.roofPal[i % profile.roofPal.length],
       hasGarden: true,
+      hasPool,
+      poolLocalX: hasPool ? 0 : undefined,
+      poolLocalZ: hasPool ? -(d * 0.5 + 3.4) : undefined,
       hasSprinkler: false,
       sprinklerX: hx,
       sprinklerZ: hz,
       sprinklerY: CITY_ELEV,
     });
   });
+
+  // Venetian Gondolas inside Italian Canal Towns
+  const gondolas: VehicleSpawnSpec[] = [];
+  if (canal) {
+    if (canal.axis === 'x') {
+      gondolas.push(
+        {
+          id: `${chunkKey}-gondola-moored`,
+          kind: 'venetian_gondola',
+          x: centerX + 24,
+          y: SEA_LEVEL,
+          z: canal.z0 - 3.6,
+          yaw: Math.PI / 2,
+          bodyColor: '#0f172a',
+          isTraffic: false,
+        },
+        {
+          id: `${chunkKey}-gondola-cruise-1`,
+          kind: 'venetian_gondola',
+          x: centerX - 24,
+          y: SEA_LEVEL,
+          z: canal.z0 + 1.8,
+          yaw: Math.PI / 2,
+          bodyColor: '#18181b',
+          isTraffic: true,
+          laneAxis: 'x',
+          laneDir: 1,
+        },
+        {
+          id: `${chunkKey}-gondola-cruise-2`,
+          kind: 'venetian_gondola',
+          x: centerX + 68,
+          y: SEA_LEVEL,
+          z: canal.z0 - 1.8,
+          yaw: -Math.PI / 2,
+          bodyColor: '#111827',
+          isTraffic: true,
+          laneAxis: 'x',
+          laneDir: -1,
+        },
+      );
+    } else {
+      gondolas.push(
+        {
+          id: `${chunkKey}-gondola-moored`,
+          kind: 'venetian_gondola',
+          x: canal.x0 - 3.6,
+          y: SEA_LEVEL,
+          z: centerZ + 24,
+          yaw: 0,
+          bodyColor: '#0f172a',
+          isTraffic: false,
+        },
+        {
+          id: `${chunkKey}-gondola-cruise-1`,
+          kind: 'venetian_gondola',
+          x: canal.x0 + 1.8,
+          y: SEA_LEVEL,
+          z: centerZ - 24,
+          yaw: 0,
+          bodyColor: '#18181b',
+          isTraffic: true,
+          laneAxis: 'z',
+          laneDir: 1,
+        },
+        {
+          id: `${chunkKey}-gondola-cruise-2`,
+          kind: 'venetian_gondola',
+          x: canal.x0 - 1.8,
+          y: SEA_LEVEL,
+          z: centerZ + 68,
+          yaw: Math.PI,
+          bodyColor: '#111827',
+          isTraffic: true,
+          laneAxis: 'z',
+          laneDir: -1,
+        },
+      );
+    }
+  }
 
   // Roadside Pine Forest bordering both sides of the connecting Autobahn / Country road!
   const trees: TreeSpec[] = [];
@@ -428,6 +585,9 @@ export function generateTownChunk(corridor: 'north' | 'west', index: number): To
     trees,
     lamps,
     crosswalks,
+    fountains,
+    canal,
+    gondolas,
   };
 }
 

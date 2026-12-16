@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import {
+  CanalSpec,
   CrosswalkSpec,
   EnterableBuildingSpec,
   FaceStyle,
   FacialHairStyle,
+  FountainSpec,
   GondolaSpec,
   HairStyle,
   HouseLotSpec,
   NpcRole,
   PhysicsPropSpec,
+  RiverBridgeSpec,
   RoadSegment,
   ShirtPattern,
   StreetLampSpec,
@@ -26,7 +29,7 @@ import {
   WorldTexturePack,
 } from './textures';
 import { computeGondolaPose, gondolaCablePointAt } from './physics';
-import { isOnRoad } from './worldGen';
+import { CITY_ELEV, isOnRoad, SEA_LEVEL } from './worldGen';
 
 const GEO_CACHE = new Map<string, THREE.BufferGeometry>();
 const MAT_CACHE = new Map<string, THREE.Material>();
@@ -442,6 +445,109 @@ export function buildVehicleGroup(kind: VehicleKind, bodyColor: string): Vehicle
     emissiveIntensity: 0.7,
     roughness: 0.25,
   });
+
+  if (kind === 'venetian_gondola') {
+    // Authentic Handcrafted Venetian Gondola (crescent black hull, 6-pronged silver ferro, velvet armchair, brass lantern, forcola & oar)
+    const hullBlackMat = new THREE.MeshPhysicalMaterial({
+      color: bodyColor || '#0f172a',
+      metalness: 0.25,
+      roughness: 0.18,
+      clearcoat: 1.0,
+    });
+    const walnutMat = sStdMat('#5c3416', 0.55);
+    const velvetRedMat = sStdMat('#9f1239', 0.82);
+    const goldTrimMat = sStdMat('#eab308', 0.22, 0.88);
+    const ferroSilverMat = sStdMat('#e2e8f0', 0.16, 0.92);
+
+    const gShape = new THREE.Shape();
+    gShape.moveTo(0, -3.7);
+    gShape.quadraticCurveTo(0.72, -1.6, 0.64, 0.1);
+    gShape.quadraticCurveTo(0.56, 2.1, 0, 3.85);
+    gShape.quadraticCurveTo(-0.56, 2.1, -0.64, 0.1);
+    gShape.quadraticCurveTo(-0.72, -1.6, 0, -3.7);
+    gShape.closePath();
+
+    const hullGeo = new THREE.ExtrudeGeometry(gShape, {
+      depth: 0.58,
+      bevelEnabled: true,
+      bevelThickness: 0.14,
+      bevelSize: 0.08,
+      bevelSegments: 2,
+    });
+    hullGeo.rotateX(Math.PI / 2);
+    const hull = new THREE.Mesh(hullGeo, hullBlackMat);
+    hull.position.y = 0.44;
+    hull.castShadow = true;
+    chassisPivot.add(hull);
+
+    // Upturned Bow & Stern Finial Sweeps
+    const bowSweep = new THREE.Mesh(sBox(0.18, 0.65, 0.62), hullBlackMat);
+    bowSweep.position.set(0, 0.58, 3.65);
+    bowSweep.rotation.x = -0.52;
+    const sternSweep = new THREE.Mesh(sBox(0.18, 0.62, 0.56), hullBlackMat);
+    sternSweep.position.set(0, 0.56, -3.55);
+    sternSweep.rotation.x = 0.48;
+    chassisPivot.add(bowSweep, sternSweep);
+
+    // Iconic 6-Pronged Silver Venetian Ferro Prow Ornament
+    const ferroStem = new THREE.Mesh(sBox(0.06, 0.88, 0.18), ferroSilverMat);
+    ferroStem.position.set(0, 1.02, 3.92);
+    const ferroTop = new THREE.Mesh(sBox(0.07, 0.24, 0.38), ferroSilverMat);
+    ferroTop.position.set(0, 1.38, 3.98);
+    chassisPivot.add(ferroStem, ferroTop);
+    for (let p = 0; p < 5; p++) {
+      const prong = new THREE.Mesh(sBox(0.06, 0.055, 0.22), ferroSilverMat);
+      prong.position.set(0, 0.72 + p * 0.11, 4.02);
+      chassisPivot.add(prong);
+    }
+
+    // Walnut Gunwale Decking + Gold Filigree Side Trim
+    const deckWood = new THREE.Mesh(sBox(0.92, 0.08, 4.2), walnutMat);
+    deckWood.position.set(0, 0.36, -0.05);
+    chassisPivot.add(deckWood);
+    for (const sx of [-0.58, 0.58]) {
+      const stripe = new THREE.Mesh(sBox(0.05, 0.09, 4.4), goldTrimMat);
+      stripe.position.set(sx, 0.46, 0);
+      chassisPivot.add(stripe);
+    }
+
+    // Crimson Velvet Passenger Armchair & Side Cushions
+    const seatBase = new THREE.Mesh(sBox(0.84, 0.22, 0.72), velvetRedMat);
+    seatBase.position.set(0, 0.52, -0.35);
+    const seatBack = new THREE.Mesh(sBox(0.84, 0.55, 0.16), velvetRedMat);
+    seatBack.position.set(0, 0.78, -0.66);
+    seatBack.rotation.x = -0.14;
+    chassisPivot.add(seatBase, seatBack);
+    for (const ax of [-0.42, 0.42]) {
+      const arm = new THREE.Mesh(sBox(0.1, 0.26, 0.72), goldTrimMat);
+      arm.position.set(ax, 0.68, -0.36);
+      chassisPivot.add(arm);
+    }
+    const bowBench = new THREE.Mesh(sBox(0.76, 0.14, 0.95), velvetRedMat);
+    bowBench.position.set(0, 0.46, 0.85);
+    chassisPivot.add(bowBench);
+
+    // Ornate Brass Bow Lantern
+    const lanternPost = new THREE.Mesh(sCyl(0.035, 0.045, 0.42, 6), goldTrimMat);
+    lanternPost.position.set(0, 0.65, 2.35);
+    const lanternBulb = new THREE.Mesh(sBox(0.18, 0.22, 0.18), headlightMat);
+    lanternBulb.position.set(0, 0.92, 2.35);
+    chassisPivot.add(lanternPost, lanternBulb);
+
+    // Starboard Stern Forcola Oarlock & Long Wooden Gondolier Oar (Remo)
+    const forcola = new THREE.Mesh(sBox(0.12, 0.45, 0.18), walnutMat);
+    forcola.position.set(0.46, 0.66, -1.95);
+    const oar = new THREE.Mesh(sCyl(0.03, 0.04, 3.6, 6), walnutMat);
+    oar.position.set(0.72, 0.42, -1.65);
+    oar.rotation.x = 0.88;
+    oar.rotation.z = -0.32;
+    const paddle = new THREE.Mesh(sBox(0.18, 0.04, 0.72), walnutMat);
+    paddle.position.set(1.12, -0.45, -2.75);
+    paddle.rotation.x = 0.88;
+    chassisPivot.add(forcola, oar, paddle);
+
+    return { group, chassisPivot, wheels, headlightMat, taillightMat, lightbarMat: null };
+  }
 
   if (kind === 'boat' || kind === 'yacht') {
     const isYacht = kind === 'yacht';
@@ -1918,6 +2024,52 @@ export function buildHouseGroup(
     const mailboxTop = new THREE.Mesh(sBox(0.34, 0.24, 0.48), sStdMat('#0284c7', 0.45));
     mailboxTop.position.set(w * 0.5 + 2.1, 1.15, d * 0.5 + 2.1);
     bldgGroup.add(mailboxPost, mailboxTop);
+
+    if (lot.hasPool) {
+      const px = lot.poolLocalX ?? 0;
+      const pz = lot.poolLocalZ ?? -(d * 0.5 + 3.6);
+      const backLawn = new THREE.Mesh(sBox(w + 5.2, 0.16, 4.4), sStdMat('#22a34a', 0.92));
+      backLawn.position.set(px, 0.015, pz - 0.5);
+      backLawn.receiveShadow = true;
+      bldgGroup.add(backLawn);
+
+      const poolDeck = new THREE.Mesh(sBox(5.6, 0.16, 3.9), sStdMat('#e7e5e4', 0.78));
+      poolDeck.position.set(px, 0.11, pz);
+      poolDeck.receiveShadow = true;
+      bldgGroup.add(poolDeck);
+
+      const poolTrim = new THREE.Mesh(sBox(4.95, 0.08, 3.35), sStdMat('#cbd5e1', 0.5));
+      poolTrim.position.set(px, 0.21, pz);
+      bldgGroup.add(poolTrim);
+
+      const poolWaterMat = sharedMat('house:poolWater', () =>
+        new THREE.MeshStandardMaterial({
+          color: '#06b6d4',
+          emissive: '#0891b2',
+          emissiveIntensity: 0.22,
+          roughness: 0.08,
+          metalness: 0.2,
+        }),
+      );
+      const poolWater = new THREE.Mesh(sBox(4.6, 0.09, 3.0), poolWaterMat);
+      poolWater.position.set(px, 0.215, pz);
+      bldgGroup.add(poolWater);
+
+      // Chrome Ladder + Sun Lounger + Striped Umbrella
+      const chromeMat = sStdMat('#e2e8f0', 0.18, 0.9);
+      for (const lx of [px - 1.9, px - 1.5]) {
+        const rail = new THREE.Mesh(sCyl(0.03, 0.03, 0.52, 6), chromeMat);
+        rail.position.set(lx, 0.42, pz + 1.48);
+        bldgGroup.add(rail);
+      }
+      const lounger = new THREE.Mesh(sBox(0.75, 0.16, 1.75), sStdMat('#f8fafc', 0.6));
+      lounger.position.set(px + 2.35, 0.26, pz);
+      const pole = new THREE.Mesh(sCyl(0.035, 0.035, 1.9, 6), chromeMat);
+      pole.position.set(px - 2.35, 1.05, pz);
+      const umbrella = new THREE.Mesh(sCone(1.15, 0.46, 8), sStdMat('#f43f5e', 0.65));
+      umbrella.position.set(px - 2.35, 2.02, pz);
+      bldgGroup.add(lounger, pole, umbrella);
+    }
   }
 
   if (lot.hasSprinkler) {
@@ -3010,5 +3162,280 @@ export function buildSeekBarricade(x: number, y: number, z: number, yaw: number)
   g.add(bar, legL, legR);
   return g;
 }
+
+export function buildFountainGroup(spec: FountainSpec): THREE.Group {
+  const group = new THREE.Group();
+  group.position.set(spec.x, spec.y, spec.z);
+
+  const marbleMat = sStdMat('#e2e8f0', 0.42, 0.08);
+  const plazaStoneMat = sStdMat('#94a3b8', 0.84, 0.04);
+  const brassMat = sStdMat('#eab308', 0.25, 0.85);
+  const waterMat = sharedMat('fountain:water', () =>
+    new THREE.MeshStandardMaterial({
+      color: '#22d3ee',
+      emissive: '#0891b2',
+      emissiveIntensity: 0.28,
+      roughness: 0.1,
+      metalness: 0.25,
+    }),
+  );
+  const mistMat = sharedMat('fountain:mist', () =>
+    new THREE.MeshBasicMaterial({
+      color: '#e0f2fe',
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+
+  const r = spec.radius;
+  const apron = new THREE.Mesh(sCyl(r + 1.8, r + 2.0, 0.16, 12), plazaStoneMat);
+  apron.position.y = 0.05;
+  apron.receiveShadow = true;
+
+  const basinOuter = new THREE.Mesh(sCyl(r, r * 1.05, 0.72, 12), marbleMat);
+  basinOuter.position.y = 0.38;
+  basinOuter.castShadow = true;
+
+  const waterPool = new THREE.Mesh(sCyl(r * 0.88, r * 0.88, 0.12, 12), waterMat);
+  waterPool.position.y = 0.68;
+
+  const column = new THREE.Mesh(sCyl(0.42, 0.65, 1.55, 10), marbleMat);
+  column.position.y = 1.15;
+  column.castShadow = true;
+
+  const upperBowl = new THREE.Mesh(sCyl(1.32, 0.48, 0.38, 12), marbleMat);
+  upperBowl.position.y = 1.92;
+  const upperWater = new THREE.Mesh(sCyl(1.16, 1.16, 0.08, 12), waterMat);
+  upperWater.position.y = 2.08;
+
+  const finial = new THREE.Mesh(sCyl(0.14, 0.24, 0.68, 8), brassMat);
+  finial.position.y = 2.4;
+
+  const sprayCone = new THREE.Mesh(sCone(0.62, 1.15, 10), mistMat);
+  sprayCone.position.y = 3.1;
+  sprayCone.rotation.x = Math.PI;
+
+  group.add(apron, basinOuter, waterPool, column, upperBowl, upperWater, finial, sprayCone);
+  return group;
+}
+
+export function buildRiverBridgesAndBanks(bridges: ReadonlyArray<RiverBridgeSpec>): THREE.Group {
+  const group = new THREE.Group();
+  const stoneMat = sStdMat('#cbd5e1', 0.72, 0.06);
+  const darkStoneMat = sStdMat('#64748b', 0.82, 0.08);
+  const lampGlowMat = sharedMat('bridge:lamp', () =>
+    new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#fde047', emissiveIntensity: 1.3 }),
+  );
+
+  for (const b of bridges) {
+    const bg = new THREE.Group();
+    const halfW = b.width * 0.5;
+    const halfL = b.length * 0.5;
+    const segs = 12;
+
+    // Stone Bank Abutments at North & South banks (leaving central 18m river channel completely unobstructed!)
+    for (const side of [-1, 1]) {
+      const abut = new THREE.Mesh(sBox(b.width + 1.6, 3.6, 2.2), darkStoneMat);
+      abut.position.set(b.x, CITY_ELEV - 1.65, b.z + side * (halfL - 1.4));
+      abut.receiveShadow = true;
+      bg.add(abut);
+    }
+
+    // Arched Stone Deck Under-Slab & Side Parapets following exact getBridgeElevationAt curve
+    for (let i = 0; i < segs; i++) {
+      const t0 = -1 + (2 * i) / segs;
+      const t1 = -1 + (2 * (i + 1)) / segs;
+      const tm = (t0 + t1) * 0.5;
+      const z0 = b.z + t0 * halfL;
+      const z1 = b.z + t1 * halfL;
+      const y0 = CITY_ELEV + Math.max(0, Math.cos(t0 * Math.PI * 0.5)) * b.archHeight;
+      const y1 = CITY_ELEV + Math.max(0, Math.cos(t1 * Math.PI * 0.5)) * b.archHeight;
+      const ym = (y0 + y1) * 0.5;
+      const segLen = Math.hypot(z1 - z0, y1 - y0) + 0.18;
+      const slope = Math.atan2(y1 - y0, z1 - z0);
+
+      const deckUnder = new THREE.Mesh(sBox(b.width + 0.8, 0.36, segLen), darkStoneMat);
+      deckUnder.position.set(b.x, ym - 0.16, (z0 + z1) * 0.5);
+      deckUnder.rotation.x = -slope;
+      bg.add(deckUnder);
+
+      for (const sx of [-halfW - 0.28, halfW + 0.28]) {
+        const rail = new THREE.Mesh(sBox(0.45, 0.92, segLen), stoneMat);
+        rail.position.set(b.x + sx, ym + 0.44, (z0 + z1) * 0.5);
+        rail.rotation.x = -slope;
+        rail.castShadow = true;
+        bg.add(rail);
+      }
+
+      if (i % 3 === 0) {
+        const ymArch = CITY_ELEV + Math.max(0, Math.cos(tm * Math.PI * 0.5)) * b.archHeight;
+        for (const sx of [-halfW - 0.3, halfW + 0.3]) {
+          const post = new THREE.Mesh(sBox(0.58, 1.18, 0.58), darkStoneMat);
+          post.position.set(b.x + sx, ymArch + 0.55, b.z + tm * halfL);
+          bg.add(post);
+        }
+      }
+    }
+
+    // 4 Corner Bridge Bollard Globes
+    for (const sx of [-halfW - 0.3, halfW + 0.3]) {
+      for (const sz of [-halfL + 0.6, halfL - 0.6]) {
+        const post = new THREE.Mesh(sCyl(0.2, 0.25, 1.35, 8), darkStoneMat);
+        post.position.set(b.x + sx, CITY_ELEV + 0.68, b.z + sz);
+        const globe = new THREE.Mesh(sSphere(0.24, 8, 6), lampGlowMat);
+        globe.position.set(b.x + sx, CITY_ELEV + 1.48, b.z + sz);
+        bg.add(post, globe);
+      }
+    }
+
+    group.add(bg);
+  }
+
+  return group;
+}
+
+export function buildTownCanalGroup(canal: CanalSpec, textures: WorldTexturePack): THREE.Group {
+  const group = new THREE.Group();
+  const isX = canal.axis === 'x';
+  const len = isX ? Math.abs(canal.x1 - canal.x0) : Math.abs(canal.z1 - canal.z0);
+  const midX = (canal.x0 + canal.x1) * 0.5;
+  const midZ = (canal.z0 + canal.z1) * 0.5;
+  const halfW = canal.width * 0.5;
+
+  const quayMat = sharedMat('canal:quayMat', () =>
+    new THREE.MeshStandardMaterial({
+      color: '#cbd5e1',
+      map: textures.sidewalkMap,
+      roughness: 0.78,
+    }),
+  );
+  const wallMat = sStdMat('#94a3b8', 0.85, 0.05);
+  const bridgeStoneMat = sStdMat('#e2e8f0', 0.65, 0.06);
+  const waterMat = sharedMat('canal:waterMat', () =>
+    new THREE.MeshStandardMaterial({
+      color: '#0d9488',
+      emissive: '#0f766e',
+      emissiveIntensity: 0.14,
+      roughness: 0.1,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.9,
+    }),
+  );
+
+  // Calm Turquoise Venetian Canal Water Surface
+  const waterPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(isX ? len : canal.width + 1.4, isX ? canal.width + 1.4 : len),
+    waterMat,
+  );
+  waterPlane.rotation.x = -Math.PI / 2;
+  waterPlane.position.set(midX, SEA_LEVEL + 0.04, midZ);
+  group.add(waterPlane);
+
+  // Masonry Stone Canal Walls + Paved Promenades on Both Banks + End Bulkheads
+  const quayHeight = CITY_ELEV + 2.3;
+  for (const side of [-1, 1]) {
+    const off = side * (halfW + 1.8);
+    const quay = new THREE.Mesh(
+      isX ? new THREE.BoxGeometry(len, quayHeight, 3.6) : new THREE.BoxGeometry(3.6, quayHeight, len),
+      quayMat,
+    );
+    quay.position.set(isX ? midX : midX + off, CITY_ELEV - quayHeight * 0.5 + 0.05, isX ? midZ + off : midZ);
+    quay.receiveShadow = true;
+    group.add(quay);
+
+    const coping = new THREE.Mesh(
+      isX ? new THREE.BoxGeometry(len, 0.22, 0.6) : new THREE.BoxGeometry(0.6, 0.22, len),
+      wallMat,
+    );
+    coping.position.set(
+      isX ? midX : midX + side * (halfW + 0.28),
+      CITY_ELEV + 0.09,
+      isX ? midZ + side * (halfW + 0.28) : midZ,
+    );
+    group.add(coping);
+  }
+  for (const end of [-1, 1]) {
+    const cap = new THREE.Mesh(
+      isX ? new THREE.BoxGeometry(2.6, quayHeight, canal.width + 1.8) : new THREE.BoxGeometry(canal.width + 1.8, quayHeight, 2.6),
+      wallMat,
+    );
+    cap.position.set(
+      isX ? midX + end * (len * 0.5 + 0.8) : midX,
+      CITY_ELEV - quayHeight * 0.5 + 0.05,
+      isX ? midZ : midZ + end * (len * 0.5 + 0.8),
+    );
+    group.add(cap);
+  }
+
+  // Iconic Striped Venetian Mooring Poles (Paline) with Brass Ball Finials
+  const redStripeMat = sStdMat('#be123c', 0.45);
+  const blueStripeMat = sStdMat('#0284c7', 0.45);
+  const whiteMat = sStdMat('#f8fafc', 0.4);
+  const goldMat = sStdMat('#eab308', 0.25, 0.85);
+  for (let along = -len * 0.42; along <= len * 0.42; along += 26) {
+    for (const side of [-1, 1]) {
+      const px = isX ? midX + along : midX + side * (halfW - 0.8);
+      const pz = isX ? midZ + side * (halfW - 0.8) : midZ + along;
+      const pole = new THREE.Mesh(sCyl(0.14, 0.16, 3.2, 8), (Math.round(along) & 1) === 0 ? redStripeMat : blueStripeMat);
+      pole.position.set(px, 0.9, pz);
+      const band = new THREE.Mesh(sCyl(0.15, 0.15, 0.65, 8), whiteMat);
+      band.position.set(px, 1.6, pz);
+      const ball = new THREE.Mesh(sSphere(0.18, 8, 6), goldMat);
+      ball.position.set(px, 2.58, pz);
+      group.add(pole, band, ball);
+    }
+  }
+
+  // 3 Arched Venetian Stone Bridges Spanning the Canal
+  for (const b of canal.bridges) {
+    const bg = new THREE.Group();
+    const halfBridgeL = b.length * 0.5;
+    const halfBridgeW = b.width * 0.5;
+    const segs = 10;
+    for (let i = 0; i < segs; i++) {
+      const t0 = -1 + (2 * i) / segs;
+      const t1 = -1 + (2 * (i + 1)) / segs;
+      const a0 = CITY_ELEV + Math.max(0, Math.cos(t0 * Math.PI * 0.5)) * b.archHeight;
+      const a1 = CITY_ELEV + Math.max(0, Math.cos(t1 * Math.PI * 0.5)) * b.archHeight;
+      const ym = (a0 + a1) * 0.5;
+      const p0 = t0 * halfBridgeL;
+      const p1 = t1 * halfBridgeL;
+      const pm = (p0 + p1) * 0.5;
+      const segLen = Math.hypot(p1 - p0, a1 - a0) + 0.16;
+      const slope = Math.atan2(a1 - a0, p1 - p0);
+
+      const slab = new THREE.Mesh(
+        b.axis === 'z' ? sBox(b.width + 0.6, 0.34, segLen) : sBox(segLen, 0.34, b.width + 0.6),
+        wallMat,
+      );
+      slab.position.set(b.axis === 'z' ? b.x : b.x + pm, ym - 0.15, b.axis === 'z' ? b.z + pm : b.z);
+      if (b.axis === 'z') slab.rotation.x = -slope;
+      else slab.rotation.z = slope;
+      bg.add(slab);
+
+      for (const side of [-halfBridgeW - 0.25, halfBridgeW + 0.25]) {
+        const rail = new THREE.Mesh(
+          b.axis === 'z' ? sBox(0.42, 0.88, segLen) : sBox(segLen, 0.88, 0.42),
+          bridgeStoneMat,
+        );
+        rail.position.set(
+          b.axis === 'z' ? b.x + side : b.x + pm,
+          ym + 0.42,
+          b.axis === 'z' ? b.z + pm : b.z + side,
+        );
+        if (b.axis === 'z') rail.rotation.x = -slope;
+        else rail.rotation.z = slope;
+        bg.add(rail);
+      }
+    }
+    group.add(bg);
+  }
+
+  return group;
+}
+
 
 

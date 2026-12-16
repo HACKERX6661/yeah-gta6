@@ -15,17 +15,20 @@ import {
   buildAutobahnGantry,
   buildCrosswalkGroup,
   buildEnterableBuildingGroup,
+  buildFountainGroup,
   buildGondolaSystem,
   buildHelicopterGroup,
   buildHighwayGuardrails,
   buildHouseGroup,
   buildHumanGroup,
   buildPhysicsPropGroup,
+  buildRiverBridgesAndBanks,
   buildSeekBarricade,
   buildSeekGuideArrow,
   buildSkiResortDetails,
   buildStreetHydrantsAndBenches,
   buildStreetLampGroup,
+  buildTownCanalGroup,
   buildTrafficSignalGroup,
   buildTreeGroup,
   buildVehicleGroup,
@@ -49,11 +52,13 @@ import {
 import { WorldTexturePack, createOceanMaterial, createSkyMaterial, createWorldTextures } from './textures';
 import { TownSavedState, computeStreamingVisibility, generateTownChunk } from './townStreamer';
 import {
+  CanalSpec,
   CloudSpec,
   GameState,
   GpsTarget,
   HudSnapshot,
   InteractiveStation,
+  MinimapEntity,
   MinimapPoi,
   NpcRole,
   QualityPreset,
@@ -66,27 +71,37 @@ import {
   WeatherMode,
   WorldBlueprint,
 } from './types';
+import { MultiplayerClient } from '../multiplayer/MultiplayerClient';
+import type { RemotePlayerState } from '../multiplayer/protocol';
 import {
   CITY_ELEV,
   GONDOLA_BASE,
   GONDOLA_SUMMIT,
+  RIVER_MAX_X,
+  RIVER_MIN_X,
   SEA_LEVEL,
+  SOUTH_BAY_Z,
   STREAM_STEP_METERS,
   WEAPON_CATALOG,
   WORLD_HALF_SIZE,
   computeAtmosphereState,
   formatTimeOfDay,
   generateWorldBlueprint,
+  getBridgeElevationAt,
   getDistrictName,
+  getItalianCanalAt,
   groundHeightAt,
   presetToHour,
   resolveWorldCollision,
+  riverCenterZ,
+  surfaceHeightAt,
   waveHeightAt,
 } from './worldGen';
 
 interface ActiveVehicle {
   id: string;
   kind: VehicleKind;
+  bodyColor: string;
   rig: VehicleRig;
   x: number;
   y: number;
@@ -110,6 +125,8 @@ interface ActiveVehicle {
   trafficHidden?: boolean;
   deliveryPause: number;
   crashCooldown: number;
+  chunkKey?: string;
+  canalBounds?: { axis: 'x' | 'z'; center: number; minAlong: number; maxAlong: number };
 }
 
 interface ActivePedestrian {
@@ -178,6 +195,21 @@ interface ActiveExplosion {
   maxAge: number;
 }
 
+interface RemotePlayerActor {
+  state: RemotePlayerState;
+  renderX: number;
+  renderY: number;
+  renderZ: number;
+  renderYaw: number;
+  walkPhase: number;
+  humanRig: HumanRig;
+  nameSprite: THREE.Sprite;
+  contactShadow: THREE.Mesh;
+  vehicleRig?: { kind: VehicleKind; color: string; rig: VehicleRig };
+  lastWeapon: WeaponId;
+  lastSkis: boolean;
+}
+
 interface WorldPickup {
   mesh: THREE.Group;
   kind: 'cash' | Exclude<WeaponId, 'unarmed'>;
@@ -211,6 +243,7 @@ interface SprinklerDrop {
   vy: number;
   vz: number;
   phase: number;
+  isFountain?: boolean;
 }
 
 export class ViceEngine {
@@ -283,6 +316,9 @@ export class ViceEngine {
     houses: WorldBlueprint['houses'];
     trees: WorldBlueprint['trees'];
     piers: WorldBlueprint['piers'];
+    fountains?: WorldBlueprint['fountains'];
+    bridges?: WorldBlueprint['bridges'];
+    canals?: CanalSpec[];
   } | null = null;
 
   // Mount Leonida Gondola & Alpine Skis
@@ -422,6 +458,9 @@ export class ViceEngine {
   private hudAccum = 0;
   private policeCheckAccum = 0;
   private streamCheckAccum = 0;
+  private mpClient: MultiplayerClient | null = null;
+  private mpSyncAccum = 0;
+  private remotePlayers = new Map<string, RemotePlayerActor>();
 
   private audio = new ViceAudioEngine();
   private onHudUpdate: (snap: HudSnapshot) => void;
@@ -613,6 +652,23 @@ export class ViceEngine {
         });
       }
     }
+    for (const f of this.world.fountains) {
+      for (let d2 = 0; d2 < 12; d2++) {
+        this.sprinklerDrops.push({
+          homeX: f.x,
+          homeY: f.y + 2.55,
+          homeZ: f.z,
+          x: f.x,
+          y: f.y + 2.55,
+          z: f.z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          phase: (d2 / 12) * 1.15,
+          isFountain: true,
+        });
+      }
+    }
     this.sprinklerPositions = new Float32Array(Math.max(1, this.sprinklerDrops.length) * 3);
     this.sprinklerGeo = new THREE.BufferGeometry();
     this.sprinklerGeo.setAttribute('position', new THREE.BufferAttribute(this.sprinklerPositions, 3));
@@ -664,7 +720,7 @@ export class ViceEngine {
     this.scene.add(this.skyMesh);
 
     const size = WORLD_HALF_SIZE * 2;
-    const segs = this.isSoftwareGl ? 128 : 160;
+    const segs = this.isSoftwareGl ? 160 : 220;
     this.terrainGeo = new THREE.PlaneGeometry(size, size, segs, segs);
     this.terrainGeo.rotateX(-Math.PI / 2);
 
@@ -690,7 +746,7 @@ export class ViceEngine {
       const distToPiste = Math.hypot(vx - pistePx, vz - pistePz);
 
       if (vy < 0.25) tmpCol.set('#7a6b4f');
-      else if (vy < CITY_ELEV - 0.15 && (vx > 92 || vz > 222)) tmpCol.set('#c4ab7c');
+      else if (vy < CITY_ELEV - 0.15 && (vx > 92 || vz > SOUTH_BAY_Z - 4)) tmpCol.set('#c4ab7c');
       else if (distToPiste < 28 && vy > CITY_ELEV + 0.45) {
         // Groomed Alpine Snow Piste running cleanly from Summit to Ski Resort Base!
         tmpCol.set('#f1f5f9');
@@ -766,24 +822,25 @@ export class ViceEngine {
         metalness: 0.02,
       });
 
-      const segCount = r.isMountainRoad ? 128 : 12;
+      const crossesWater = r.isMountainRoad || (Math.abs(dx) < 1 && Math.min(r.z0, r.z1) <= 106 && Math.max(r.z0, r.z1) >= 106);
+      const segCount = r.isMountainRoad ? 128 : crossesWater ? 72 : 12;
       const roadGeo = new THREE.PlaneGeometry(r.width, len, 2, segCount);
       roadGeo.rotateX(-Math.PI / 2);
       if (Math.abs(dx) > Math.abs(dz)) roadGeo.rotateY(Math.PI / 2);
 
-      // Conform mountain highway road vertices cleanly to terrain height!
-      if (r.isMountainRoad) {
+      // Conform mountain highway & arched bridge road decks cleanly to surface height!
+      if (crossesWater) {
         const pos = roadGeo.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < pos.count; i++) {
           const wx = cx + pos.getX(i);
           const wz = cz + pos.getZ(i);
-          pos.setY(i, groundHeightAt(wx, wz) + 0.04);
+          pos.setY(i, surfaceHeightAt(wx, wz) + (r.isMountainRoad ? 0.04 : 0.032));
         }
         roadGeo.computeVertexNormals();
       }
 
       const roadMesh = new THREE.Mesh(roadGeo, roadMat);
-      roadMesh.position.set(cx, r.isMountainRoad ? 0 : CITY_ELEV + 0.028, cz);
+      roadMesh.position.set(cx, crossesWater ? 0 : CITY_ELEV + 0.028, cz);
       roadMesh.receiveShadow = true;
       this.homeCityGroup.add(roadMesh);
       this.roadMaterials.push(roadMat);
@@ -824,8 +881,8 @@ export class ViceEngine {
     this.homeCityGroup.add(
       buildAutobahnGantry({
         x: 16,
-        y: groundHeightAt(16, -260),
-        z: -260,
+        y: surfaceHeightAt(16, -316),
+        z: -316,
         yaw: 0,
         title: 'GRAZ · ALPINE AUTOBAHN',
         subtitle: 'NORTHBOUND EXPRESS · NO LIMIT',
@@ -835,7 +892,7 @@ export class ViceEngine {
     this.homeCityGroup.add(
       buildAutobahnGantry({
         x: -315,
-        y: groundHeightAt(-315, 16),
+        y: surfaceHeightAt(-315, 16),
         z: 16,
         yaw: Math.PI / 2,
         title: 'GRADO ITALY · SKI PEAK',
@@ -844,16 +901,19 @@ export class ViceEngine {
       }),
     );
 
-    // Coastal Promenade Sidewalk
-    const walkGeo = new THREE.PlaneGeometry(8.5, 420, 4, 32);
-    walkGeo.rotateX(-Math.PI / 2);
-    const prom = new THREE.Mesh(
-      walkGeo,
-      new THREE.MeshStandardMaterial({ map: this.textures.sidewalkMap, roughness: 0.96, metalness: 0.0 }),
-    );
-    prom.position.set(86.5, CITY_ELEV + 0.045, 0);
-    prom.receiveShadow = true;
-    this.homeCityGroup.add(prom);
+    // Coastal Promenade Sidewalk (split cleanly North & South of the Vice River mouth)
+    const walkMat = new THREE.MeshStandardMaterial({ map: this.textures.sidewalkMap, roughness: 0.96, metalness: 0.0 });
+    for (const [lenZ, centerZ] of [
+      [372, -94],
+      [154, 199],
+    ] as const) {
+      const walkGeo = new THREE.PlaneGeometry(8.5, lenZ, 4, 24);
+      walkGeo.rotateX(-Math.PI / 2);
+      const prom = new THREE.Mesh(walkGeo, walkMat);
+      prom.position.set(86.5, CITY_ELEV + 0.045, centerZ);
+      prom.receiveShadow = true;
+      this.homeCityGroup.add(prom);
+    }
 
     const woodMat = new THREE.MeshStandardMaterial({ map: this.textures.woodMap, roughness: 0.85 });
     const pilingMat = new THREE.MeshStandardMaterial({ color: '#422c1b', roughness: 0.92 });
@@ -880,6 +940,10 @@ export class ViceEngine {
       this.buildingRigs.set(b.id, rig);
     }
 
+    this.homeCityGroup.add(buildRiverBridgesAndBanks(this.world.bridges));
+    for (const f of this.world.fountains) {
+      this.homeCityGroup.add(buildFountainGroup(f));
+    }
     for (const lot of this.world.houses) {
       this.homeCityGroup.add(buildHouseGroup(lot, this.textures, this.nightWindowMat, this.neonAccentMat));
     }
@@ -890,7 +954,7 @@ export class ViceEngine {
       this.homeCityGroup.add(buildStreetLampGroup(lamp, this.brightBulbMat, this.dimBulbMat));
     }
     for (const sig of this.world.signals) {
-      const rig = buildTrafficSignalGroup(sig, groundHeightAt(sig.x, sig.z));
+      const rig = buildTrafficSignalGroup(sig, surfaceHeightAt(sig.x, sig.z));
       this.homeCityGroup.add(rig.group);
       this.signalRigs.push(rig);
     }
@@ -1028,8 +1092,8 @@ export class ViceEngine {
     }
   }
 
-  private isWaterVessel(kind: VehicleKind): kind is 'boat' | 'yacht' {
-    return kind === 'boat' || kind === 'yacht';
+  private isWaterVessel(kind: VehicleKind): kind is 'boat' | 'yacht' | 'venetian_gondola' {
+    return kind === 'boat' || kind === 'yacht' || kind === 'venetian_gondola';
   }
 
   private speakNpcVoiceline(
@@ -1056,6 +1120,8 @@ export class ViceEngine {
     laneDir?: 1 | -1;
     routeKind?: 'loop' | 'lkw_highway';
     trafficSlotNorm?: number;
+    chunkKey?: string;
+    canalBounds?: { axis: 'x' | 'z'; center: number; minAlong: number; maxAlong: number };
   }): ActiveVehicle {
     const rig = buildVehicleGroup(opts.kind, opts.bodyColor);
     rig.group.position.set(opts.x, opts.y, opts.z);
@@ -1064,6 +1130,7 @@ export class ViceEngine {
     const veh: ActiveVehicle = {
       id: opts.id,
       kind: opts.kind,
+      bodyColor: opts.bodyColor,
       rig,
       x: opts.x,
       y: opts.y,
@@ -1083,7 +1150,9 @@ export class ViceEngine {
               ? 2.3
               : opts.kind === 'boat'
                 ? 2.2
-                : 2.0,
+                : opts.kind === 'venetian_gondola'
+                  ? 1.75
+                  : 2.0,
       mass:
         opts.kind === 'yacht'
           ? 6400
@@ -1093,12 +1162,23 @@ export class ViceEngine {
               ? 3800
               : opts.kind === 'suv'
                 ? 2200
-                : opts.kind === 'formula'
-                  ? 860
-                  : opts.kind === 'racecar'
-                    ? 1280
-                    : 1450,
-      hp: opts.kind === 'swat' ? 260 : opts.kind === 'truck' ? 240 : opts.kind === 'yacht' ? 280 : 150,
+                : opts.kind === 'venetian_gondola'
+                  ? 650
+                  : opts.kind === 'formula'
+                    ? 860
+                    : opts.kind === 'racecar'
+                      ? 1280
+                      : 1450,
+      hp:
+        opts.kind === 'swat'
+          ? 260
+          : opts.kind === 'truck'
+            ? 240
+            : opts.kind === 'yacht'
+              ? 280
+              : opts.kind === 'venetian_gondola'
+                ? 130
+                : 150,
       exploded: false,
       isTraffic: opts.isTraffic,
       isPursuit: opts.isPursuit,
@@ -1109,6 +1189,8 @@ export class ViceEngine {
       trafficHidden: false,
       deliveryPause: 0,
       crashCooldown: 0,
+      chunkKey: opts.chunkKey,
+      canalBounds: opts.canalBounds,
     };
     this.vehicles.push(veh);
     return veh;
@@ -1145,6 +1227,13 @@ export class ViceEngine {
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    const activeTag = document.activeElement?.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+      if (e.code === 'Escape' && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      return;
+    }
     this.keys.add(e.code);
     if (e.code === 'Tab') {
       e.preventDefault();
@@ -1334,10 +1423,18 @@ export class ViceEngine {
     const extraBuildings = [];
     const extraHouses = [];
     const extraTrees = [];
+    const extraFountains = [];
+    const extraBridges = [];
+    const extraCanals: CanalSpec[] = [];
     for (const chunk of this.loadedTownChunks.values()) {
       extraBuildings.push(...chunk.spec.buildings);
       extraHouses.push(...chunk.spec.houses);
       extraTrees.push(...chunk.spec.trees);
+      if (chunk.spec.fountains) extraFountains.push(...chunk.spec.fountains);
+      if (chunk.spec.canal) {
+        extraCanals.push(chunk.spec.canal);
+        extraBridges.push(...chunk.spec.canal.bridges);
+      }
     }
     return {
       halfSize: this.world.halfSize,
@@ -1345,6 +1442,9 @@ export class ViceEngine {
       houses: this.homeCityMounted ? [...this.world.houses, ...extraHouses] : extraHouses,
       trees: this.homeCityMounted ? [...this.world.trees, ...extraTrees] : extraTrees,
       piers: this.homeCityMounted ? this.world.piers : [],
+      fountains: this.homeCityMounted ? [...this.world.fountains, ...extraFountains] : extraFountains,
+      bridges: this.homeCityMounted ? [...this.world.bridges, ...extraBridges] : extraBridges,
+      canals: extraCanals,
     };
   }
 
@@ -1401,6 +1501,13 @@ export class ViceEngine {
             }
           }
         });
+        for (let vi = this.vehicles.length - 1; vi >= 0; vi--) {
+          const v = this.vehicles[vi];
+          if (v.chunkKey === key && v !== this.activeVehicle) {
+            this.scene.remove(v.rig.group);
+            this.vehicles.splice(vi, 1);
+          }
+        }
         this.loadedTownChunks.delete(key);
         this.seenWelcomeKeys.delete(key);
       }
@@ -1414,11 +1521,20 @@ export class ViceEngine {
       const roadMats: THREE.MeshStandardMaterial[] = [];
       const chunkBuildings = new Map<string, BuildingRig>();
 
-      // Ground pad extending seamlessly beyond main 1440m terrain plane
+      // Height-conforming ground pad extending beyond main terrain plane without burying canals/rivers
       const padW = ac.corridor === 'north' ? 460 : STREAM_STEP_METERS + 120;
       const padD = ac.corridor === 'north' ? STREAM_STEP_METERS + 120 : 460;
-      const padGeo = new THREE.PlaneGeometry(padW, padD);
+      const padCx = ac.corridor === 'north' ? spec.centerX : spec.centerX + 260;
+      const padCz = ac.corridor === 'north' ? spec.centerZ + 260 : spec.centerZ;
+      const padGeo = new THREE.PlaneGeometry(padW, padD, 72, 44);
       padGeo.rotateX(-Math.PI / 2);
+      const padPos = padGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < padPos.count; i++) {
+        const wx = padCx + padPos.getX(i);
+        const wz = padCz + padPos.getZ(i);
+        padPos.setY(i, groundHeightAt(wx, wz) - 0.16);
+      }
+      padGeo.computeVertexNormals();
       const padMesh = new THREE.Mesh(
         padGeo,
         new THREE.MeshStandardMaterial({
@@ -1426,11 +1542,7 @@ export class ViceEngine {
           roughness: 0.95,
         }),
       );
-      padMesh.position.set(
-        ac.corridor === 'north' ? spec.centerX : spec.centerX + 260,
-        CITY_ELEV - 0.14,
-        ac.corridor === 'north' ? spec.centerZ + 260 : spec.centerZ,
-      );
+      padMesh.position.set(padCx, 0, padCz);
       padMesh.receiveShadow = true;
       group.add(padMesh);
 
@@ -1450,11 +1562,21 @@ export class ViceEngine {
           roughness: 0.94 - this.roadWetness * 0.72,
           metalness: 0.02 + this.roadWetness * 0.25,
         });
-        const roadGeo = new THREE.PlaneGeometry(r.width, len, 2, 12);
+        const segCount = spec.canal ? 36 : 12;
+        const roadGeo = new THREE.PlaneGeometry(r.width, len, 2, segCount);
         roadGeo.rotateX(-Math.PI / 2);
         if (Math.abs(dx) > Math.abs(dz)) roadGeo.rotateY(Math.PI / 2);
+        if (spec.canal) {
+          const rPos = roadGeo.attributes.position as THREE.BufferAttribute;
+          for (let i = 0; i < rPos.count; i++) {
+            const wx = cx + rPos.getX(i);
+            const wz = cz + rPos.getZ(i);
+            rPos.setY(i, surfaceHeightAt(wx, wz, spec.canal.bridges) + 0.032);
+          }
+          roadGeo.computeVertexNormals();
+        }
         const roadMesh = new THREE.Mesh(roadGeo, rMat);
-        roadMesh.position.set(cx, CITY_ELEV + 0.028, cz);
+        roadMesh.position.set(cx, spec.canal ? 0 : CITY_ELEV + 0.028, cz);
         roadMesh.receiveShadow = true;
         group.add(roadMesh);
         roadMats.push(rMat);
@@ -1481,6 +1603,13 @@ export class ViceEngine {
       group.add(buildWelcomeSignArch(spec.welcomeSign));
       group.add(buildCrosswalkGroup(spec.crosswalks, CITY_ELEV));
 
+      if (spec.canal) {
+        group.add(buildTownCanalGroup(spec.canal, this.textures));
+      }
+      for (const f of spec.fountains ?? []) {
+        group.add(buildFountainGroup(f));
+      }
+
       for (const b of spec.buildings) {
         const rig = buildEnterableBuildingGroup(b, this.textures);
         group.add(rig.group);
@@ -1494,6 +1623,30 @@ export class ViceEngine {
       }
       for (const lamp of spec.lamps) {
         group.add(buildStreetLampGroup(lamp, this.brightBulbMat, this.dimBulbMat));
+      }
+      for (const g of spec.gondolas ?? []) {
+        if (!this.vehicles.some((ev) => ev.id === g.id)) {
+          const cBounds = spec.canal
+            ? spec.canal.axis === 'x'
+              ? { axis: 'x' as const, center: spec.canal.z0, minAlong: spec.canal.x0, maxAlong: spec.canal.x1 }
+              : { axis: 'z' as const, center: spec.canal.x0, minAlong: spec.canal.z0, maxAlong: spec.canal.z1 }
+            : undefined;
+          this.spawnActiveVehicle({
+            id: g.id,
+            kind: g.kind,
+            x: g.x,
+            y: g.y,
+            z: g.z,
+            yaw: g.yaw,
+            bodyColor: g.bodyColor,
+            isTraffic: g.isTraffic,
+            isPursuit: false,
+            laneAxis: g.laneAxis,
+            laneDir: g.laneDir,
+            chunkKey: ac.chunkKey,
+            canalBounds: cBounds,
+          });
+        }
       }
 
       const saved = this.townSavedStates.get(spec.chunkKey);
@@ -1548,10 +1701,14 @@ export class ViceEngine {
     }
     this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 1.4);
 
-    // Building clerk greetings when walking inside a shop or bank
+    // Building clerk greetings when walking inside a shop or bank (including streamed towns!)
     const pxNow = this.activeVehicle ? this.activeVehicle.x : this.playerX;
     const pzNow = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
-    const insideNow = this.world.buildings.find(
+    const allGreetBuildings = [...this.world.buildings];
+    for (const chunk of this.loadedTownChunks.values()) {
+      allGreetBuildings.push(...chunk.spec.buildings);
+    }
+    const insideNow = allGreetBuildings.find(
       (b) => Math.abs(pxNow - b.x) < b.width * 0.45 && Math.abs(pzNow - b.z) < b.depth * 0.45,
     );
     const nextBldgId = insideNow?.id ?? null;
@@ -1648,6 +1805,8 @@ export class ViceEngine {
     }
 
     this.updateStreamingTowns(dt);
+    this.updateRemotePlayers(dt);
+    this.syncLocalMultiplayerState(dt);
     this.cachedColWorld = this.buildActiveCollisionWorld();
     if (this.activeVehicle) {
       this.updateDrivenVehicle(dt, fwdInput, sideInput, boost);
@@ -1681,25 +1840,36 @@ export class ViceEngine {
   }
 
   private updateOnFootPlayer(dt: number, fwd: number, side: number, sprint: boolean): void {
+    const colWorld = this.getActiveCollisionWorld();
     const onPier = this.homeCityMounted && this.world.piers.some(
       (p) => Math.abs(this.playerX - p.x) < p.length * 0.5 && Math.abs(this.playerZ - p.z) < p.width * 0.5,
     );
-    const terrainY = onPier ? 2.02 : groundHeightAt(this.playerX, this.playerZ);
+    const onBridge = getBridgeElevationAt(this.playerX, this.playerZ, colWorld.bridges) !== null;
+    const terrainY =
+      onPier
+        ? 2.02
+        : onBridge
+          ? surfaceHeightAt(this.playerX, this.playerZ, colWorld.bridges)
+          : groundHeightAt(this.playerX, this.playerZ);
     const waterY = waveHeightAt(this.playerX, this.playerZ, this.elapsed);
     const wasSwimming = this.isSwimming;
-    this.isSwimming = !onPier && !this.wearingSkis && terrainY < SEA_LEVEL - 0.35 && this.playerY <= waterY + 0.35;
+    this.isSwimming = !onPier && !onBridge && !this.wearingSkis && terrainY < SEA_LEVEL - 0.35 && this.playerY <= waterY + 0.35;
 
     if (this.isSwimming && !wasSwimming) {
       this.audio.playSplash();
       this.emitSplashRipple(this.playerX, this.playerZ);
     }
 
-    const colWorld = this.getActiveCollisionWorld();
-
     // Downhill Carving Ski Mode when Skis are equipped!
     if (this.wearingSkis && !this.isSwimming) {
-      const gx = (groundHeightAt(this.playerX + 1.0, this.playerZ) - groundHeightAt(this.playerX - 1.0, this.playerZ)) * 0.5;
-      const gz = (groundHeightAt(this.playerX, this.playerZ + 1.0) - groundHeightAt(this.playerX, this.playerZ - 1.0)) * 0.5;
+      const gx =
+        (surfaceHeightAt(this.playerX + 1.0, this.playerZ, colWorld.bridges) -
+          surfaceHeightAt(this.playerX - 1.0, this.playerZ, colWorld.bridges)) *
+        0.5;
+      const gz =
+        (surfaceHeightAt(this.playerX, this.playerZ + 1.0, colWorld.bridges) -
+          surfaceHeightAt(this.playerX, this.playerZ - 1.0, colWorld.bridges)) *
+        0.5;
       const nextSki = stepSkiPhysics({
         vx: this.skiVx,
         vz: this.skiVz,
@@ -1739,7 +1909,11 @@ export class ViceEngine {
         { x: gon.baseX, y: gon.baseY, z: gon.baseZ },
         { x: gon.summitX, y: gon.summitY, z: gon.summitZ },
       );
-      const floorY = onPier ? 2.02 : deckCheck.onDeck ? deckCheck.floorY : groundHeightAt(this.playerX, this.playerZ);
+      const floorY = onPier
+        ? 2.02
+        : deckCheck.onDeck
+          ? deckCheck.floorY
+          : surfaceHeightAt(this.playerX, this.playerZ, colWorld.bridges);
       const wasOnGround = this.onGround;
       this.playerVy -= 20 * dt;
       this.playerY += this.playerVy * dt;
@@ -1833,7 +2007,11 @@ export class ViceEngine {
         { x: gon.baseX, y: gon.baseY, z: gon.baseZ },
         { x: gon.summitX, y: gon.summitY, z: gon.summitZ },
       );
-      const floorY = onPier ? 2.02 : deckCheck.onDeck ? deckCheck.floorY : groundHeightAt(this.playerX, this.playerZ);
+      const floorY = onPier
+        ? 2.02
+        : deckCheck.onDeck
+          ? deckCheck.floorY
+          : surfaceHeightAt(this.playerX, this.playerZ, colWorld.bridges);
       const wasOnGround = this.onGround;
       this.playerVy -= 21 * dt;
       this.playerY += this.playerVy * dt;
@@ -1901,11 +2079,13 @@ export class ViceEngine {
                 ? 28
                 : v.kind === 'boat'
                   ? 36
-                  : v.kind === 'truck'
-                    ? 28
-                    : v.kind === 'swat'
-                      ? 33
-                      : 34;
+                  : v.kind === 'venetian_gondola'
+                    ? 15
+                    : v.kind === 'truck'
+                      ? 28
+                      : v.kind === 'swat'
+                        ? 33
+                        : 34;
     const accel =
       v.kind === 'formula'
         ? 38
@@ -1913,9 +2093,11 @@ export class ViceEngine {
           ? 34
           : v.kind === 'supercar'
             ? 30
-            : v.kind === 'truck'
-              ? 15
-              : 22;
+            : v.kind === 'venetian_gondola'
+              ? 16
+              : v.kind === 'truck'
+                ? 15
+                : 22;
     const grip = isBoat
       ? 2.2
       : v.kind === 'formula'
@@ -1944,13 +2126,14 @@ export class ViceEngine {
         boost,
         maxSpeed,
         accel,
-        steerRate: isBoat ? 1.75 : v.kind === 'truck' ? 1.55 : 2.35,
+        steerRate: v.kind === 'venetian_gondola' ? 2.0 : isBoat ? 1.75 : v.kind === 'truck' ? 1.55 : 2.35,
         grip,
         mass: v.mass,
       },
     );
 
-    const resolved = resolveWorldCollision(next.x, next.z, v.radius, this.getActiveCollisionWorld(), isBoat, false);
+    const colWorld = this.getActiveCollisionWorld();
+    const resolved = resolveWorldCollision(next.x, next.z, v.radius, colWorld, isBoat, false);
     const impactSpeed = Math.hypot(v.vx, v.vz);
 
     if ((resolved.hitStructure || resolved.hitTree) && impactSpeed > 8.5) {
@@ -1983,13 +2166,14 @@ export class ViceEngine {
     if (isBoat) {
       v.y = waveHeightAt(v.x, v.z, this.elapsed);
       v.rig.group.position.set(v.x, v.y, v.z);
+      const bobMult = v.kind === 'venetian_gondola' ? 0.35 : 1.0;
       v.rig.group.rotation.set(
-        Math.sin(this.elapsed * 2.2 + v.x * 0.08) * 0.045 - (v.speed / maxSpeed) * 0.06,
+        Math.sin(this.elapsed * 2.2 + v.x * 0.08) * 0.045 * bobMult - (v.speed / maxSpeed) * (v.kind === 'venetian_gondola' ? 0.02 : 0.06),
         v.yaw,
-        Math.cos(this.elapsed * 1.9 + v.z * 0.08) * 0.04,
+        Math.cos(this.elapsed * 1.9 + v.z * 0.08) * 0.04 * bobMult,
       );
     } else {
-      v.y = groundHeightAt(v.x, v.z);
+      v.y = surfaceHeightAt(v.x, v.z, colWorld.bridges);
       v.rig.group.position.set(v.x, v.y, v.z);
       v.rig.group.rotation.set(0, v.yaw, 0);
       v.rig.chassisPivot.rotation.set(v.pitchTilt, 0, v.rollTilt);
@@ -2042,15 +2226,53 @@ export class ViceEngine {
 
       if (this.isWaterVessel(v.kind)) {
         if (v.isTraffic) {
-          v.speed = v.kind === 'yacht' ? 7.2 : 9.5;
-          const dir = v.laneDir ?? 1;
-          v.z += dir * v.speed * dt;
-          if (v.z > 210) {
-            v.laneDir = -1;
-            v.yaw = Math.PI;
-          } else if (v.z < -200) {
-            v.laneDir = 1;
-            v.yaw = 0;
+          if (v.kind === 'venetian_gondola') {
+            v.speed = 4.6;
+            const dir = v.laneDir ?? 1;
+            if (v.canalBounds) {
+              if (v.canalBounds.axis === 'x') {
+                v.x += dir * v.speed * dt;
+                v.z = v.canalBounds.center + (dir > 0 ? 1.8 : -1.8);
+                if (v.x > v.canalBounds.maxAlong - 12) {
+                  v.laneDir = -1;
+                  v.yaw = -Math.PI / 2;
+                } else if (v.x < v.canalBounds.minAlong + 12) {
+                  v.laneDir = 1;
+                  v.yaw = Math.PI / 2;
+                }
+              } else {
+                v.z += dir * v.speed * dt;
+                v.x = v.canalBounds.center + (dir > 0 ? 1.8 : -1.8);
+                if (v.z > v.canalBounds.maxAlong - 12) {
+                  v.laneDir = -1;
+                  v.yaw = Math.PI;
+                } else if (v.z < v.canalBounds.minAlong + 12) {
+                  v.laneDir = 1;
+                  v.yaw = 0;
+                }
+              }
+            } else if (v.laneAxis === 'x') {
+              v.x += dir * v.speed * dt;
+              v.z = riverCenterZ(v.x) + (dir > 0 ? 1.8 : -1.8);
+              if (v.x > RIVER_MAX_X - 18) {
+                v.laneDir = -1;
+                v.yaw = -Math.PI / 2;
+              } else if (v.x < RIVER_MIN_X + 18) {
+                v.laneDir = 1;
+                v.yaw = Math.PI / 2;
+              }
+            }
+          } else {
+            v.speed = v.kind === 'yacht' ? 7.2 : 9.5;
+            const dir = v.laneDir ?? 1;
+            v.z += dir * v.speed * dt;
+            if (v.z > SOUTH_BAY_Z - 16) {
+              v.laneDir = -1;
+              v.yaw = Math.PI;
+            } else if (v.z < -200) {
+              v.laneDir = 1;
+              v.yaw = 0;
+            }
           }
         } else v.speed = 0;
         v.y = waveHeightAt(v.x, v.z, this.elapsed);
@@ -2076,7 +2298,7 @@ export class ViceEngine {
         const res = resolveWorldCollision(v.x + v.vx * dt, v.z + v.vz * dt, v.radius, colWorld, false);
         v.x = res.x;
         v.z = res.z;
-        v.y = groundHeightAt(v.x, v.z);
+        v.y = surfaceHeightAt(v.x, v.z, colWorld.bridges);
         v.rig.group.position.set(v.x, v.y, v.z);
         v.rig.group.rotation.set(0, v.yaw, 0);
         for (const w of v.rig.wheels) w.rotation.x += v.speed * dt * 2.2;
@@ -2121,9 +2343,9 @@ export class ViceEngine {
             v.vz = dir * v.speed;
             v.vx = 0;
             v.z += v.vz * dt;
-            const limit = v.routeKind === 'lkw_highway' ? 450 : 205;
-            if (v.z > 205) v.z = -limit;
-            if (v.z < -limit) v.z = 205;
+            const limit = v.routeKind === 'lkw_highway' ? 450 : 265;
+            if (v.z > 265) v.z = -limit;
+            if (v.z < -limit) v.z = 265;
           } else {
             v.vx = dir * v.speed;
             v.vz = 0;
@@ -2137,7 +2359,7 @@ export class ViceEngine {
             if (v.x < minX) v.x = 74;
           }
         }
-        v.y = groundHeightAt(v.x, v.z);
+        v.y = surfaceHeightAt(v.x, v.z, colWorld.bridges);
         v.rig.group.position.set(v.x, v.y, v.z);
         for (const w of v.rig.wheels) w.rotation.x += v.speed * dt * 2.2;
       }
@@ -2294,7 +2516,7 @@ export class ViceEngine {
         prop.vx *= Math.max(0, 1 - dt * 3.8);
         prop.vz *= Math.max(0, 1 - dt * 3.8);
         prop.spin *= Math.max(0, 1 - dt * 4.5);
-        prop.y = groundHeightAt(prop.x, prop.z);
+        prop.y = surfaceHeightAt(prop.x, prop.z, this.getActiveCollisionWorld().bridges);
         prop.mesh.position.set(prop.x, prop.y, prop.z);
         prop.mesh.rotation.y += prop.spin * dt;
       }
@@ -2370,7 +2592,7 @@ export class ViceEngine {
         p.z += p.vz * dt;
         p.vx *= Math.max(0, 1 - dt * 4);
         p.vz *= Math.max(0, 1 - dt * 4);
-        p.rig.group.position.set(p.x, groundHeightAt(p.x, p.z), p.z);
+        p.rig.group.position.set(p.x, surfaceHeightAt(p.x, p.z, colWorld.bridges), p.z);
         p.rig.bodyPivot.rotation.set(-Math.PI * 0.35, 0, p.knockdownTimer * 4);
         continue;
       }
@@ -2471,7 +2693,7 @@ export class ViceEngine {
         continue;
       }
 
-      p.y = groundHeightAt(p.x, p.z);
+      p.y = surfaceHeightAt(p.x, p.z, colWorld.bridges);
       p.rig.group.position.set(p.x, p.y, p.z);
       p.rig.group.rotation.set(0, p.yaw, 0);
       const swing = p.speed > 0 || p.role === 'swat' ? Math.sin(p.walkPhase) * 0.55 : 0;
@@ -2501,7 +2723,7 @@ export class ViceEngine {
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 0.45), mat);
     box.position.y = 0.35;
     g.add(box);
-    const py = groundHeightAt(ped.x, ped.z);
+    const py = surfaceHeightAt(ped.x, ped.z, this.getActiveCollisionWorld().bridges);
     g.position.set(ped.x, py, ped.z);
     this.scene.add(g);
     this.pickups.push({ mesh: g, kind: dropKind, x: ped.x, y: py, z: ped.z, value: dropKind === 'cash' ? 350 : 30 });
@@ -2541,7 +2763,7 @@ export class ViceEngine {
           id: `pursuit-cop-${Date.now()}-${Math.random()}`,
           kind: 'police',
           x: sx,
-          y: groundHeightAt(sx, sz),
+          y: surfaceHeightAt(sx, sz, this.getActiveCollisionWorld().bridges),
           z: sz,
           yaw: 0,
           bodyColor: '#18181b',
@@ -2558,7 +2780,7 @@ export class ViceEngine {
           id: `pursuit-swat-${Date.now()}-${Math.random()}`,
           kind: 'swat',
           x: sx,
-          y: groundHeightAt(sx, sz),
+          y: surfaceHeightAt(sx, sz, this.getActiveCollisionWorld().bridges),
           z: sz,
           yaw: 0,
           bodyColor: '#0f172a',
@@ -2579,7 +2801,7 @@ export class ViceEngine {
           hairColor: '#18181b',
           hasHat: true,
         });
-        const sy = groundHeightAt(sx, sz);
+        const sy = surfaceHeightAt(sx, sz, this.getActiveCollisionWorld().bridges);
         rig.group.position.set(sx, sy, sz);
         this.scene.add(rig.group);
         this.pedestrians.push({
@@ -2718,11 +2940,12 @@ export class ViceEngine {
     const shake = this.cameraTrauma * this.cameraTrauma * 0.55;
     const camX = focusX + Math.sin(this.camYaw) * horiz + (Math.random() - 0.5) * shake;
     const camZ = focusZ + Math.cos(this.camYaw) * horiz + (Math.random() - 0.5) * shake;
-    let maxSightGround = groundHeightAt(camX, camZ);
+    const bridges = this.getActiveCollisionWorld().bridges;
+    let maxSightGround = surfaceHeightAt(camX, camZ, bridges);
     for (const frac of [0.35, 0.65, 0.85]) {
       const sx = focusX + (camX - focusX) * frac;
       const sz = focusZ + (camZ - focusZ) * frac;
-      maxSightGround = Math.max(maxSightGround, groundHeightAt(sx, sz));
+      maxSightGround = Math.max(maxSightGround, surfaceHeightAt(sx, sz, bridges));
     }
     const camY = Math.max(maxSightGround + 2.2, focusY + Math.sin(this.camPitch) * dist) + (Math.random() - 0.5) * shake;
 
@@ -2821,16 +3044,27 @@ export class ViceEngine {
     for (let i = 0; i < this.sprinklerDrops.length; i++) {
       const d = this.sprinklerDrops[i];
       d.phase += dt;
-      if (d.phase >= 1.15 || d.y < d.homeY - 0.3) {
+      if (d.phase >= 1.15 || d.y < d.homeY - 1.6) {
         d.phase = 0;
-        const sprayAngle = this.elapsed * 2.8 + (i % 3) * ((Math.PI * 2) / 3);
-        const speed = 3.2 + (i % 4) * 0.55;
-        d.x = d.homeX;
-        d.y = d.homeY;
-        d.z = d.homeZ;
-        d.vx = Math.cos(sprayAngle) * speed;
-        d.vy = 4.6;
-        d.vz = Math.sin(sprayAngle) * speed;
+        if (d.isFountain) {
+          const angle = this.elapsed * 3.1 + i * 1.15;
+          const speed = 0.72 + (i % 4) * 0.28;
+          d.x = d.homeX;
+          d.y = d.homeY;
+          d.z = d.homeZ;
+          d.vx = Math.cos(angle) * speed;
+          d.vy = 3.9 + (i % 3) * 0.48;
+          d.vz = Math.sin(angle) * speed;
+        } else {
+          const sprayAngle = this.elapsed * 2.8 + (i % 3) * ((Math.PI * 2) / 3);
+          const speed = 3.2 + (i % 4) * 0.55;
+          d.x = d.homeX;
+          d.y = d.homeY;
+          d.z = d.homeZ;
+          d.vx = Math.cos(sprayAngle) * speed;
+          d.vy = 4.6;
+          d.vz = Math.sin(sprayAngle) * speed;
+        }
       }
       d.vy -= 9.8 * dt;
       d.x += d.vx * dt;
@@ -2989,7 +3223,7 @@ export class ViceEngine {
       r.z += r.vz * dt;
       r.mesh.position.set(r.x, r.y, r.z);
 
-      let detonate = r.age > 3.2 || r.y <= groundHeightAt(r.x, r.z) + 0.3;
+      let detonate = r.age > 3.2 || r.y <= surfaceHeightAt(r.x, r.z, this.getActiveCollisionWorld().bridges) + 0.3;
       if (!detonate && this.heliActive && Math.hypot(this.heliX - r.x, this.heliY - r.y, this.heliZ - r.z) < 4.5) {
         detonate = true;
       }
@@ -3140,6 +3374,20 @@ export class ViceEngine {
 
       this.spawnTracer(ox, oy, oz, ox + ndx * bestDist, oy + ndy * bestDist, oz + ndz * bestDist, '#fde047');
 
+      if (this.mpClient && p === 0) {
+        this.mpClient.sendShoot({
+          originX: ox,
+          originY: oy,
+          originZ: oz,
+          dirX: ndx,
+          dirY: ndy,
+          dirZ: ndz,
+          weapon: this.activeWeapon,
+          damage: spec.damage,
+          range: spec.range,
+        });
+      }
+
       if (hitTarget?.type === 'heli') {
         this.heliHp = Math.max(0, this.heliHp - spec.damage);
         if (this.heliHp <= 0) this.destroyHelicopter();
@@ -3257,7 +3505,11 @@ export class ViceEngine {
       this.lampSortAccum = 0;
       const px = this.activeVehicle ? this.activeVehicle.x : this.playerX;
       const pz = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
-      const sorted = this.world.lamps
+      const allLamps = [...this.world.lamps];
+      for (const chunk of this.loadedTownChunks.values()) {
+        allLamps.push(...chunk.spec.lamps);
+      }
+      const sorted = allLamps
         .map((lamp) => ({ lamp, d2: (lamp.x - px) ** 2 + (lamp.z - pz) ** 2 }))
         .sort((a, b) => a.d2 - b.d2);
       for (let i = 0; i < this.pooledStreetLights.length; i++) {
@@ -3927,7 +4179,7 @@ export class ViceEngine {
         this.playerY = waveHeightAt(this.playerX, this.playerZ, this.elapsed) - 0.8;
         this.audio.playSplash();
       } else {
-        this.playerY = groundHeightAt(this.playerX, this.playerZ);
+        this.playerY = surfaceHeightAt(this.playerX, this.playerZ, this.getActiveCollisionWorld().bridges);
       }
       // Bail-Out Dive & Tuck-Roll when jumping from a fast vehicle!
       if (speed > 5.0 && !this.isWaterVessel(v.kind)) {
@@ -3982,6 +4234,7 @@ export class ViceEngine {
         police: 'police cruiser',
         boat: 'offshore boat',
         yacht: 'Marquis cruiser yacht',
+        venetian_gondola: 'Venetian gondola',
         truck: 'cargo truck',
         swat: 'SWAT truck',
         racecar: 'Apex GT3 race car',
@@ -4003,8 +4256,53 @@ export class ViceEngine {
       this.playerRig.setSkis?.(false);
     }
     if (this.isWaterVessel(kind)) {
-      const bx = Math.max(158, this.playerX + 12);
-      const bz = this.playerZ;
+      let bx = Math.max(158, this.playerX + 12);
+      let bz = this.playerZ;
+      let byaw = Math.PI / 2;
+      let locationLabel = 'bay';
+
+      if (kind === 'venetian_gondola') {
+        const nearCanal = getItalianCanalAt(this.playerX, this.playerZ, 180);
+        if (nearCanal) {
+          if (nearCanal.axis === 'x') {
+            let cx = Math.max(nearCanal.minAlong + 16, Math.min(nearCanal.maxAlong - 16, this.playerX));
+            const canalMid = (nearCanal.minAlong + nearCanal.maxAlong) * 0.5;
+            for (const bOff of [-48, 0, 48]) {
+              const bridgeX = canalMid + bOff;
+              if (Math.abs(cx - bridgeX) < 16) {
+                cx = bridgeX + 24 <= nearCanal.maxAlong - 14 ? bridgeX + 24 : bridgeX - 24;
+              }
+            }
+            bx = cx;
+            bz = nearCanal.centerZ;
+          } else {
+            let cz = Math.max(nearCanal.minAlong + 16, Math.min(nearCanal.maxAlong - 16, this.playerZ));
+            const canalMid = (nearCanal.minAlong + nearCanal.maxAlong) * 0.5;
+            for (const bOff of [-48, 0, 48]) {
+              const bridgeZ = canalMid + bOff;
+              if (Math.abs(cz - bridgeZ) < 16) {
+                cz = bridgeZ + 24 <= nearCanal.maxAlong - 14 ? bridgeZ + 24 : bridgeZ - 24;
+              }
+            }
+            bx = nearCanal.centerX;
+            bz = cz;
+          }
+          byaw = nearCanal.axis === 'x' ? Math.PI / 2 : 0;
+          locationLabel = 'Italian canal';
+        } else if (this.playerX <= 144 && Math.abs(this.playerZ - 106) < 110) {
+          bx = Math.max(RIVER_MIN_X + 22, Math.min(RIVER_MAX_X - 22, this.playerX));
+          const hitBridge = this.world.bridges.find((b) => Math.abs(bx - b.x) < 18);
+          if (hitBridge) {
+            const eastSpan = hitBridge.x + 28;
+            const westSpan = hitBridge.x - 28;
+            bx = eastSpan <= RIVER_MAX_X - 20 ? eastSpan : westSpan;
+          }
+          bz = riverCenterZ(bx);
+          byaw = Math.PI / 2;
+          locationLabel = 'Vice Coast River';
+        }
+      }
+
       const by = waveHeightAt(bx, bz, this.elapsed);
       const boat = this.spawnActiveVehicle({
         id: `spawn-${kind}-${Date.now()}`,
@@ -4012,20 +4310,32 @@ export class ViceEngine {
         x: bx,
         y: by,
         z: bz,
-        yaw: Math.PI / 2,
-        bodyColor: kind === 'yacht' ? '#ffffff' : '#f8fafc',
+        yaw: byaw,
+        bodyColor: kind === 'venetian_gondola' ? '#0f172a' : kind === 'yacht' ? '#ffffff' : '#f8fafc',
         isTraffic: false,
         isPursuit: false,
       });
       this.activeVehicle = boat;
-      const msg = kind === 'yacht' ? 'Marquis Cruiser Yacht delivered to bay!' : 'Squalo Offshore Boat delivered to bay!';
+      const msg =
+        kind === 'venetian_gondola'
+          ? `Venetian Gondola launched on ${locationLabel}!`
+          : kind === 'yacht'
+            ? 'Marquis Cruiser Yacht delivered to bay!'
+            : 'Squalo Offshore Boat delivered to bay!';
       this.setBanner(msg);
-      this.audio.speak(kind === 'yacht' ? 'Cruiser yacht delivered to bay' : 'Boat delivered to bay', { priority: 'normal' });
+      this.audio.speak(
+        kind === 'venetian_gondola'
+          ? `Venetian gondola launched on ${locationLabel}`
+          : kind === 'yacht'
+            ? 'Cruiser yacht delivered to bay'
+            : 'Boat delivered to bay',
+        { priority: 'normal' },
+      );
       this.emitHud();
       return;
     }
 
-    const colorMap: Record<Exclude<VehicleKind, 'boat' | 'yacht'>, string> = {
+    const colorMap: Record<Exclude<VehicleKind, 'boat' | 'yacht' | 'venetian_gondola'>, string> = {
       supercar: '#ec4899',
       coupe: '#f59e0b',
       suv: '#06b6d4',
@@ -4036,8 +4346,8 @@ export class ViceEngine {
       formula: '#dc2626',
     };
     const sx = Math.min(82, this.playerX + Math.sin(this.playerYaw) * 4.5);
-    const sz = Math.min(200, this.playerZ + Math.cos(this.playerYaw) * 4.5);
-    const sy = groundHeightAt(sx, sz);
+    const sz = Math.min(256, this.playerZ + Math.cos(this.playerYaw) * 4.5);
+    const sy = surfaceHeightAt(sx, sz, this.getActiveCollisionWorld().bridges);
     const car = this.spawnActiveVehicle({
       id: `spawn-${kind}-${Date.now()}`,
       kind,
@@ -4050,7 +4360,7 @@ export class ViceEngine {
       isPursuit: false,
     });
     this.activeVehicle = car;
-    const labelMap: Record<Exclude<VehicleKind, 'boat' | 'yacht'>, string> = {
+    const labelMap: Record<Exclude<VehicleKind, 'boat' | 'yacht' | 'venetian_gondola'>, string> = {
       supercar: 'Vice GT Supercar',
       coupe: 'Veloce Sport Coupe',
       suv: 'Patriot 4x4 SUV',
@@ -4092,6 +4402,7 @@ export class ViceEngine {
   public setTimePreset(preset: TimePreset): void {
     this.hour = presetToHour(preset);
     this.syncAtmosphere();
+    this.mpClient?.sendWorldSync({ timePreset: preset, hour: this.hour });
     this.audio.speak(`Time set to ${preset}`, { priority: 'low' });
     this.emitHud();
   }
@@ -4106,6 +4417,7 @@ export class ViceEngine {
     } else {
       this.audio.speak('Clear normal skies restored', { priority: 'normal' });
     }
+    this.mpClient?.sendWorldSync({ weather });
     this.syncAtmosphere();
     this.emitHud();
   }
@@ -4331,9 +4643,11 @@ export class ViceEngine {
                       ? 'Patriot LX'
                       : k === 'yacht'
                         ? 'Marquis Yacht'
-                        : 'Squalo Offshore';
+                        : k === 'venetian_gondola'
+                          ? 'Venetian Gondola'
+                          : 'Squalo Offshore';
 
-    const entities = this.vehicles
+    const entities: MinimapEntity[] = this.vehicles
       .filter((v) => !v.trafficHidden)
       .slice(0, 36)
       .map((v) => ({
@@ -4347,10 +4661,13 @@ export class ViceEngine {
               ? 'truck'
               : v.kind === 'swat'
                 ? 'swat'
-                : 'car') as 'car' | 'boat' | 'police' | 'truck' | 'swat' | 'heli' | 'gang',
+                : 'car'),
       }));
     for (const p of this.pedestrians) {
       if (p.role === 'gang' && p.hp > 0) entities.push({ x: p.x, z: p.z, kind: 'gang' });
+    }
+    for (const rp of this.remotePlayers.values()) {
+      entities.push({ x: rp.renderX, z: rp.renderZ, kind: 'remote_player', color: rp.state.color });
     }
     if (this.heliActive) {
       entities.push({ x: this.heliX, z: this.heliZ, kind: 'heli' });
@@ -4440,11 +4757,299 @@ export class ViceEngine {
         : null,
       minimapEntities: entities,
       minimapPois,
+      multiplayer: this.mpClient ? this.mpClient.getHudInfo() : null,
+    });
+  }
+
+  public setMultiplayerClient(client: MultiplayerClient | null, initialWorld?: { hour: number; weather: WeatherMode }): void {
+    this.clearRemotePlayers();
+    this.mpClient = client;
+    this.mpSyncAccum = 0;
+
+    if (!client) {
+      this.emitHud();
+      return;
+    }
+
+    if (initialWorld) {
+      this.hour = initialWorld.hour;
+      this.weather = initialWorld.weather;
+      this.syncAtmosphere();
+    }
+
+    for (const peer of client.getRemotePlayers()) {
+      this.upsertRemotePlayer(peer);
+    }
+
+    client.setCallbacks({
+      onRoomUpdated: () => {
+        this.emitHud();
+      },
+      onPlayerJoined: (player) => {
+        if (player.id !== client.getHudInfo().localPlayerId) {
+          this.upsertRemotePlayer(player);
+          this.setBanner(`${player.name} ist beigetreten!`);
+          this.audio.speak(`${player.name} joined the session`, { priority: 'normal' });
+        }
+        this.emitHud();
+      },
+      onPlayerLeft: (playerId) => {
+        const existing = this.remotePlayers.get(playerId);
+        if (existing) {
+          this.setBanner(`${existing.state.name} hat den Raum verlassen.`);
+        }
+        this.removeRemotePlayer(playerId);
+        this.emitHud();
+      },
+      onPlayerState: (player) => {
+        if (player.id !== client.getHudInfo().localPlayerId) {
+          this.upsertRemotePlayer(player);
+        }
+      },
+      onPlayerShot: (shot) => {
+        this.spawnTracer(shot.originX, shot.originY, shot.originZ, shot.hitX, shot.hitY, shot.hitZ, '#38bdf8');
+        const dist = Math.hypot(shot.originX - this.playerX, shot.originZ - this.playerZ);
+        if (dist < 90 && (shot.weapon === 'pistol' || shot.weapon === 'smg' || shot.weapon === 'shotgun' || shot.weapon === 'rifle' || shot.weapon === 'rpg')) {
+          this.audio.playGunshot(shot.weapon);
+        }
+      },
+      onPlayerHit: (hit) => {
+        const localId = client.getHudInfo().localPlayerId;
+        if (hit.targetId === localId && this.gameState === 'playing') {
+          this.damagePlayer(hit.damage, `Eliminiert von ${hit.shooterName}`);
+        } else if (hit.shooterId === localId) {
+          this.setBanner(hit.fatal ? `Eliminiert! (${hit.damage} DMG)` : `Treffer (-${hit.damage} HP)`);
+        }
+      },
+      onWorldSync: (worldSync) => {
+        this.hour = worldSync.hour;
+        this.weather = worldSync.weather;
+        this.syncAtmosphere();
+        this.emitHud();
+      },
+      onChatMessage: (msg) => {
+        if (msg.playerId !== client.getHudInfo().localPlayerId) {
+          this.npcSubtitle = { speaker: msg.playerName, text: msg.text };
+          this.npcSubtitleTimer = 4.5;
+        }
+        this.emitHud();
+      },
+      onDisconnected: (reason) => {
+        this.clearRemotePlayers();
+        this.setBanner(reason);
+        this.emitHud();
+      },
+    });
+
+    this.emitHud();
+  }
+
+  public sendChatMessage(text: string): void {
+    this.mpClient?.sendChat(text);
+  }
+
+  private createNameTagSprite(name: string, accentHex: string): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = 4;
+      ctx.fillRect(10, 10, 236, 44);
+      ctx.strokeRect(10, 10, 236, 44);
+      ctx.font = 'bold 26px system-ui, sans-serif';
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(name.slice(0, 16), 128, 33);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(1.9, 0.48, 1);
+    return sprite;
+  }
+
+  private upsertRemotePlayer(state: RemotePlayerState): void {
+    const existing = this.remotePlayers.get(state.id);
+    if (existing) {
+      existing.state = state;
+      return;
+    }
+
+    const humanRig = buildHumanGroup({
+      role: 'civilian',
+      shirtColor: state.color,
+      pantsColor: '#0f172a',
+      skinTone: '#e0ac84',
+      hairColor: '#18181b',
+      hasHat: false,
+      faceStyle: 'shades',
+      facialHair: 'none',
+      shirtPattern: 'jacket',
+      hairStyle: 'short',
+      eyeColor: '#38bdf8',
+    });
+    humanRig.setWeapon?.(state.weapon);
+    humanRig.setSkis?.(state.wearingSkis);
+    humanRig.group.position.set(state.x, state.y, state.z);
+    humanRig.group.rotation.y = state.yaw;
+    this.scene.add(humanRig.group);
+
+    const nameSprite = this.createNameTagSprite(state.name, state.color);
+    nameSprite.position.set(state.x, state.y + 2.25, state.z);
+    this.scene.add(nameSprite);
+
+    const shadowGeo = new THREE.CircleGeometry(0.45, 16);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35, depthWrite: false });
+    const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+    contactShadow.position.set(state.x, state.y + 0.02, state.z);
+    this.scene.add(contactShadow);
+
+    this.remotePlayers.set(state.id, {
+      state,
+      renderX: state.x,
+      renderY: state.y,
+      renderZ: state.z,
+      renderYaw: state.yaw,
+      walkPhase: 0,
+      humanRig,
+      nameSprite,
+      contactShadow,
+      lastWeapon: state.weapon,
+      lastSkis: state.wearingSkis,
+    });
+  }
+
+  private removeRemotePlayer(playerId: string): void {
+    const actor = this.remotePlayers.get(playerId);
+    if (!actor) return;
+    this.scene.remove(actor.humanRig.group);
+    this.scene.remove(actor.nameSprite);
+    const spMat = actor.nameSprite.material as THREE.SpriteMaterial;
+    spMat.map?.dispose();
+    spMat.dispose();
+    this.scene.remove(actor.contactShadow);
+    actor.contactShadow.geometry.dispose();
+    (actor.contactShadow.material as THREE.Material).dispose();
+    if (actor.vehicleRig) {
+      this.scene.remove(actor.vehicleRig.rig.group);
+    }
+    this.remotePlayers.delete(playerId);
+  }
+
+  private clearRemotePlayers(): void {
+    for (const id of Array.from(this.remotePlayers.keys())) {
+      this.removeRemotePlayer(id);
+    }
+  }
+
+  private updateRemotePlayers(dt: number): void {
+    const alpha = 1 - Math.exp(-12 * dt);
+    for (const actor of this.remotePlayers.values()) {
+      const s = actor.state;
+      const prevX = actor.renderX;
+      const prevZ = actor.renderZ;
+      actor.renderX += (s.x - actor.renderX) * alpha;
+      actor.renderY += (s.y - actor.renderY) * alpha;
+      actor.renderZ += (s.z - actor.renderZ) * alpha;
+
+      let yawDiff = s.yaw - actor.renderYaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      actor.renderYaw += yawDiff * alpha;
+
+      if (s.weapon !== actor.lastWeapon) {
+        actor.lastWeapon = s.weapon;
+        actor.humanRig.setWeapon?.(s.weapon);
+      }
+      if (s.wearingSkis !== actor.lastSkis) {
+        actor.lastSkis = s.wearingSkis;
+        actor.humanRig.setSkis?.(s.wearingSkis);
+      }
+
+      if (s.inVehicle && s.vehicleKind) {
+        const vColor = s.vehicleColor ?? s.color;
+        if (!actor.vehicleRig || actor.vehicleRig.kind !== s.vehicleKind || actor.vehicleRig.color !== vColor) {
+          if (actor.vehicleRig) {
+            this.scene.remove(actor.vehicleRig.rig.group);
+          }
+          const rig = buildVehicleGroup(s.vehicleKind, vColor);
+          this.scene.add(rig.group);
+          actor.vehicleRig = { kind: s.vehicleKind, color: vColor, rig };
+        }
+        actor.vehicleRig.rig.group.visible = true;
+        actor.vehicleRig.rig.group.position.set(actor.renderX, actor.renderY, actor.renderZ);
+        actor.vehicleRig.rig.group.rotation.set(0, actor.renderYaw, 0);
+        for (const w of actor.vehicleRig.rig.wheels) {
+          w.rotation.x += s.speed * dt * 1.4;
+        }
+        actor.humanRig.group.visible = false;
+        actor.contactShadow.visible = false;
+        actor.nameSprite.position.set(actor.renderX, actor.renderY + 2.75, actor.renderZ);
+      } else {
+        if (actor.vehicleRig) {
+          actor.vehicleRig.rig.group.visible = false;
+        }
+        actor.humanRig.group.visible = true;
+        actor.humanRig.group.position.set(actor.renderX, actor.renderY, actor.renderZ);
+        actor.humanRig.group.rotation.set(0, actor.renderYaw, 0);
+
+        const moveDist = Math.hypot(actor.renderX - prevX, actor.renderZ - prevZ);
+        if (moveDist > 0.005) {
+          actor.walkPhase += moveDist * 3.8;
+          const swing = Math.sin(actor.walkPhase) * 0.55;
+          actor.humanRig.leftLeg.rotation.x = swing;
+          actor.humanRig.rightLeg.rotation.x = -swing;
+          actor.humanRig.leftArm.rotation.x = -swing * 0.8;
+          actor.humanRig.rightArm.rotation.x = s.weapon !== 'unarmed' ? -0.9 : swing * 0.8;
+        } else {
+          actor.humanRig.leftLeg.rotation.x *= 0.85;
+          actor.humanRig.rightLeg.rotation.x *= 0.85;
+          actor.humanRig.leftArm.rotation.x *= 0.85;
+          actor.humanRig.rightArm.rotation.x = s.weapon !== 'unarmed' ? -0.9 : actor.humanRig.rightArm.rotation.x * 0.85;
+        }
+
+        actor.contactShadow.visible = !s.isSwimming;
+        actor.contactShadow.position.set(actor.renderX, actor.renderY + 0.02, actor.renderZ);
+        actor.nameSprite.position.set(actor.renderX, actor.renderY + 2.25, actor.renderZ);
+      }
+    }
+  }
+
+  private syncLocalMultiplayerState(dt: number): void {
+    if (!this.mpClient) return;
+    this.mpSyncAccum += dt;
+    if (this.mpSyncAccum < 0.05) return;
+    this.mpSyncAccum = 0;
+
+    const veh = this.activeVehicle;
+    this.mpClient.sendState({
+      x: veh ? veh.x : this.playerX,
+      y: veh ? veh.y : this.playerY,
+      z: veh ? veh.z : this.playerZ,
+      yaw: veh ? veh.yaw : this.playerYaw,
+      speed: veh ? veh.speed : 0,
+      health: this.health,
+      weapon: this.activeWeapon,
+      inVehicle: Boolean(veh),
+      vehicleKind: veh ? veh.kind : null,
+      vehicleColor: veh ? veh.bodyColor : null,
+      wearingSkis: this.wearingSkis,
+      isSwimming: this.isSwimming,
+      wantedStars: this.wantedStars,
     });
   }
 
   public dispose(): void {
     this.disposed = true;
+    this.clearRemotePlayers();
+    this.mpClient?.dispose();
+    this.mpClient = null;
     cancelAnimationFrame(this.rafId);
     if (this.timerId !== null) clearTimeout(this.timerId);
     this.resizeObserver.disconnect();

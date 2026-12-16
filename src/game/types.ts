@@ -1,3 +1,5 @@
+import type { MultiplayerHudInfo } from '../multiplayer/protocol.ts';
+
 export type GameState = 'title' | 'playing' | 'paused' | 'wasted';
 
 export type QualityPreset = 'ultra4k' | 'high' | 'performance';
@@ -18,7 +20,8 @@ export type VehicleKind =
   | 'truck'
   | 'swat'
   | 'boat'
-  | 'yacht';
+  | 'yacht'
+  | 'venetian_gondola';
 
 export type FaceStyle = 'smile' | 'shades' | 'glasses' | 'smirk' | 'serious' | 'cheerful';
 export type FacialHairStyle = 'none' | 'mustache' | 'goatee' | 'stubble';
@@ -148,6 +151,9 @@ export interface HouseLotSpec {
   trimColor: string;
   roofColor: string;
   hasGarden: boolean;
+  hasPool?: boolean;
+  poolLocalX?: number;
+  poolLocalZ?: number;
   hasSprinkler: boolean;
   sprinklerX: number;
   sprinklerZ: number;
@@ -245,6 +251,36 @@ export interface PierSpec {
   y: number;
 }
 
+export interface FountainSpec {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  style: 'plaza' | 'villa' | 'riverfront';
+}
+
+export interface RiverBridgeSpec {
+  id: string;
+  x: number;
+  z: number;
+  width: number;
+  length: number;
+  archHeight: number;
+  axis: 'x' | 'z';
+}
+
+export interface CanalSpec {
+  id: string;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  width: number;
+  axis: 'x' | 'z';
+  bridges: RiverBridgeSpec[];
+}
+
 export interface GondolaSpec {
   baseX: number;
   baseY: number;
@@ -278,6 +314,9 @@ export interface TownChunkSpec {
   roads: RoadSegment[];
   buildings: EnterableBuildingSpec[];
   houses: HouseLotSpec[];
+  fountains: FountainSpec[];
+  canal?: CanalSpec;
+  gondolas?: VehicleSpawnSpec[];
   trees: TreeSpec[];
   lamps: StreetLampSpec[];
   crosswalks: CrosswalkSpec[];
@@ -304,6 +343,8 @@ export interface WorldBlueprint {
   signals: TrafficSignalSpec[];
   buildings: EnterableBuildingSpec[];
   houses: HouseLotSpec[];
+  fountains: FountainSpec[];
+  bridges: RiverBridgeSpec[];
   trees: TreeSpec[];
   lamps: StreetLampSpec[];
   vehicles: VehicleSpawnSpec[];
@@ -339,7 +380,8 @@ export interface AtmosphereState {
 export interface MinimapEntity {
   x: number;
   z: number;
-  kind: 'car' | 'boat' | 'police' | 'truck' | 'swat' | 'heli' | 'gang';
+  kind: 'car' | 'boat' | 'police' | 'truck' | 'swat' | 'heli' | 'gang' | 'remote_player';
+  color?: string;
 }
 
 export interface MinimapPoi {
@@ -410,4 +452,5 @@ export interface HudSnapshot {
   } | null;
   minimapEntities: MinimapEntity[];
   minimapPois: MinimapPoi[];
+  multiplayer?: MultiplayerHudInfo | null;
 }

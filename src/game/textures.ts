@@ -208,12 +208,22 @@ export function createOceanMaterial(): THREE.ShaderMaterial {
       varying vec3 vWorldPos;
       varying vec3 vNormal;
 
+      float waveWeight(vec2 p) {
+        float rZ = 106.0 + sin(p.x * 0.025) * 5.2;
+        float inRiver = (1.0 - smoothstep(13.0, 22.0, abs(p.y - rZ)))
+                      * (1.0 - smoothstep(134.0, 154.0, p.x))
+                      * smoothstep(-368.0, -352.0, p.x);
+        return 1.0 - inRiver;
+      }
+
       float waveZ(vec2 p, float t) {
-        return sin(p.x * 0.055 + p.y * 0.02 + t * 1.35) * 0.44
-             + cos(p.y * 0.075 - p.x * 0.025 - t * 1.1) * 0.32
-             + sin((p.x + p.y) * 0.14 + t * 2.05) * 0.18
-             + cos((p.x * 0.24 - p.y * 0.19) + t * 2.75) * 0.09
-             + sin(p.x * 0.42 + p.y * 0.38 - t * 3.4) * 0.04;
+        float swell = sin(p.x * 0.055 + p.y * 0.02 + t * 1.35) * 0.44
+                    + cos(p.y * 0.075 - p.x * 0.025 - t * 1.1) * 0.32
+                    + sin((p.x + p.y) * 0.14 + t * 2.05) * 0.18
+                    + cos((p.x * 0.24 - p.y * 0.19) + t * 2.75) * 0.09
+                    + sin(p.x * 0.42 + p.y * 0.38 - t * 3.4) * 0.04;
+        float calm = sin(p.x * 0.25 + p.y * 0.2 + t * 2.1) * 0.04;
+        return mix(calm, swell, waveWeight(p));
       }
 
       void main() {
@@ -285,8 +295,8 @@ export function createOceanMaterial(): THREE.ShaderMaterial {
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
         fresnel = clamp(fresnel * 0.78 + 0.1, 0.0, 1.0);
 
-        float shoreBlendX = smoothstep(106.0, 175.0, vWorldPos.x);
-        float shoreBlendZ = smoothstep(235.0, 310.0, vWorldPos.z);
+        float shoreBlendX = smoothstep(132.0, 178.0, vWorldPos.x);
+        float shoreBlendZ = smoothstep(285.0, 345.0, vWorldPos.z);
         float deepMix = clamp(max(shoreBlendX, shoreBlendZ), 0.0, 1.0);
 
         vec3 shallowColor = mix(vec3(0.06, 0.56, 0.62), vec3(0.02, 0.14, 0.22), uNightFactor);
@@ -307,9 +317,10 @@ export function createOceanMaterial(): THREE.ShaderMaterial {
         float spec = pow(max(dot(N, H), 0.0), specPow) * mix(0.42, 0.26, uNightFactor);
         vec3 specCol = uSunColor * spec;
 
-        // Whitecaps & shoreline surf foam
+        // Whitecaps & shoreline surf foam (skip breaker foam inside the inland river)
+        float oceanCoastMask = max(smoothstep(132.0, 152.0, vWorldPos.x), smoothstep(280.0, 305.0, vWorldPos.z));
         float crestFoam = smoothstep(0.55, 0.92, vWorldPos.y) * (1.0 - uNightFactor * 0.65);
-        float surfBand = (1.0 - deepMix) * smoothstep(0.15, 0.55, sin(vWorldPos.x * 0.38 - uTime * 2.1) * 0.5 + 0.5) * 0.34;
+        float surfBand = oceanCoastMask * (1.0 - deepMix) * smoothstep(0.15, 0.55, sin(vWorldPos.x * 0.38 - uTime * 2.1) * 0.5 + 0.5) * 0.34;
         vec3 foam = vec3(0.86, 0.92, 0.96) * clamp(crestFoam * 0.52 + surfBand, 0.0, 0.68);
 
         vec3 col = mix(waterBase, skyRefl, fresnel) + specCol + foam;

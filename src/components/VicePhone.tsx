@@ -292,6 +292,7 @@ export const VicePhone: React.FC<VicePhoneProps> = ({
                   { kind: 'police', label: 'VCPD Interceptor', badge: 'Police' },
                   { kind: 'boat', label: 'Squalo Offshore Boat', badge: 'Speed' },
                   { kind: 'yacht', label: 'Marquis Cruiser Yacht', badge: 'Yacht' },
+                  { kind: 'venetian_gondola', label: 'Venetian Gondola', badge: 'Italy' },
                 ] as Array<{ kind: VehicleKind; label: string; badge: string }>
               ).map((item) => (
                 <button
@@ -300,7 +301,7 @@ export const VicePhone: React.FC<VicePhoneProps> = ({
                   className="w-full flex items-center justify-between px-2.5 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 cursor-pointer text-left"
                 >
                   <span className="flex items-center gap-2 font-medium text-slate-100">
-                    {item.kind === 'boat' || item.kind === 'yacht' ? (
+                    {item.kind === 'boat' || item.kind === 'yacht' || item.kind === 'venetian_gondola' ? (
                       <Ship className="w-3.5 h-3.5 text-sky-400" />
                     ) : item.kind === 'truck' ? (
                       <Truck className="w-3.5 h-3.5 text-emerald-400" />

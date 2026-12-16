@@ -6,6 +6,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { WastedOverlay } from './components/WastedOverlay';
 import { WeaponWheel } from './components/WeaponWheel';
 import { ViceEngine } from './game/ViceEngine';
+import { MultiplayerClient } from './multiplayer/MultiplayerClient';
 import {
   GameState,
   HudSnapshot,
@@ -79,6 +80,12 @@ export default function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<ViceEngine | null>(null);
+  const mpClientRef = useRef<MultiplayerClient | null>(null);
+
+  const [initialRoomCode] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('room') ?? '').trim().toUpperCase();
+  });
 
   const [gameState, setGameState] = useState<GameState>('title');
   const [quality, setQuality] = useState<QualityPreset>('high');
@@ -87,6 +94,8 @@ export default function App() {
   const [gunShopOpen, setGunShopOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const [downloadingGame, setDownloadingGame] = useState(false);
+  const [mpBusy, setMpBusy] = useState(false);
+  const [mpError, setMpError] = useState<string | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [world, setWorld] = useState<WorldBlueprint | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
@@ -147,6 +156,8 @@ export default function App() {
     }
 
     return () => {
+      mpClientRef.current?.dispose();
+      mpClientRef.current = null;
       engine.dispose();
       engineRef.current = null;
     };
@@ -159,11 +170,69 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    mpClientRef.current?.dispose();
+    mpClientRef.current = null;
+    engine.setMultiplayerClient(null);
     engine.setTimePreset(timePreset);
     engine.setQuality(quality);
     engine.setGameState('playing');
     setGameState('playing');
   }, [quality, timePreset]);
+
+  const handleCreateMultiplayer = useCallback(
+    async (playerName: string) => {
+      const engine = engineRef.current;
+      if (!engine || mpBusy) return;
+      setMpBusy(true);
+      setMpError(null);
+      try {
+        mpClientRef.current?.dispose();
+        const client = new MultiplayerClient();
+        const snap = await client.createRoom(playerName, timePreset, 'clear');
+        mpClientRef.current = client;
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        engine.setTimePreset(timePreset);
+        engine.setQuality(quality);
+        engine.setMultiplayerClient(client, snap.world);
+        engine.setGameState('playing');
+        setGameState('playing');
+      } catch (err) {
+        setMpError(err instanceof Error ? err.message : 'Raum konnte nicht erstellt werden.');
+      } finally {
+        setMpBusy(false);
+      }
+    },
+    [mpBusy, quality, timePreset],
+  );
+
+  const handleJoinMultiplayer = useCallback(
+    async (code: string, playerName: string) => {
+      const engine = engineRef.current;
+      if (!engine || mpBusy) return;
+      setMpBusy(true);
+      setMpError(null);
+      try {
+        mpClientRef.current?.dispose();
+        const client = new MultiplayerClient();
+        const snap = await client.joinRoom(code, playerName);
+        mpClientRef.current = client;
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        engine.setQuality(quality);
+        engine.setMultiplayerClient(client, snap.world);
+        engine.setGameState('playing');
+        setGameState('playing');
+      } catch (err) {
+        setMpError(err instanceof Error ? err.message : 'Beitritt fehlgeschlagen.');
+      } finally {
+        setMpBusy(false);
+      }
+    },
+    [mpBusy, quality],
+  );
 
   const handleChangeQuality = useCallback((q: QualityPreset) => {
     setQuality(q);
@@ -183,6 +252,9 @@ export default function App() {
   const handleReturnTitle = useCallback(() => {
     setPhoneOpen(false);
     setGunShopOpen(false);
+    mpClientRef.current?.dispose();
+    mpClientRef.current = null;
+    engineRef.current?.setMultiplayerClient(null);
     engineRef.current?.setGameState('title');
     setGameState('title');
   }, []);
@@ -285,9 +357,15 @@ export default function App() {
           quality={quality}
           timePreset={timePreset}
           downloadingGame={downloadingGame}
+          initialRoomCode={initialRoomCode}
+          mpBusy={mpBusy}
+          mpError={mpError}
           onChangeQuality={handleChangeQuality}
           onChangeTimePreset={handleChangeTimePreset}
           onStart={handleStart}
+          onCreateMultiplayer={handleCreateMultiplayer}
+          onJoinMultiplayer={handleJoinMultiplayer}
+          onClearMpError={() => setMpError(null)}
           onDownloadFullGame={handleDownloadFullGame}
           onDownloadSave={handleDownloadSave}
           onLoadSave={handleLoadSave}
@@ -324,6 +402,7 @@ export default function App() {
           onToggleWeaponWheel={() => engineRef.current?.toggleWeaponWheel()}
           onFireWeapon={() => engineRef.current?.fireActiveWeapon()}
           onInteractNearest={() => engineRef.current?.interactNearest()}
+          onSendChat={(text: string) => engineRef.current?.sendChatMessage(text)}
           gpsTargets={world?.gpsTargets ?? []}
           quests={world?.quests ?? []}
         />
@@ -356,6 +435,7 @@ export default function App() {
         <PauseModal
           quality={quality}
           downloadingGame={downloadingGame}
+          roomCode={hud.multiplayer?.roomCode}
           onResume={handleResume}
           onReturnTitle={handleReturnTitle}
           onChangeQuality={handleChangeQuality}

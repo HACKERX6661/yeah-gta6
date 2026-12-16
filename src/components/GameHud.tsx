@@ -1,5 +1,5 @@
-import React from 'react';
-import { Crosshair, Grid, Mic, MicOff, Pause, Snowflake, Smartphone, Star, Target, Volume2, VolumeX, Waves } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, Copy, Crosshair, Grid, MessageSquare, Mic, MicOff, Pause, Send, Snowflake, Smartphone, Star, Target, Users, Volume2, VolumeX, Waves } from 'lucide-react';
 import {
   GpsTarget,
   HudSnapshot,
@@ -39,6 +39,7 @@ interface GameHudProps {
   onToggleWeaponWheel: () => void;
   onFireWeapon: () => void;
   onInteractNearest: () => void;
+  onSendChat: (text: string) => void;
   gpsTargets: GpsTarget[];
   quests: QuestSpec[];
 }
@@ -78,9 +79,30 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleWeaponWheel,
   onFireWeapon,
   onInteractNearest,
+  onSendChat,
   gpsTargets,
   quests,
 }) => {
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+
+  const mp = hud.multiplayer;
+
+  const handleCopyRoomCode = () => {
+    if (!mp?.roomCode) return;
+    navigator.clipboard?.writeText(mp.roomCode).catch(() => undefined);
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 1800);
+  };
+
+  const handleChatSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+    onSendChat(chatInput);
+    setChatInput('');
+  };
+
   return (
     <div className="absolute inset-0 z-10 pointer-events-none select-none p-3 sm:p-5 flex flex-col justify-between">
       {/* Subtle aiming reticle when armed on foot */}
@@ -146,8 +168,99 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Top Row: Active Quest Top-Left (stacks below stats on <640px), Top-Right GTA Stats + Utility Icons */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-2 sm:gap-3">
-        {/* Top-Left: Active Mission Banner & Status Toast */}
-        <div className="order-2 sm:order-1 space-y-1.5 max-w-[260px]">
+        {/* Top-Left: Multiplayer Room Badge, Active Mission Banner & Status Toast */}
+        <div className="order-2 sm:order-1 space-y-1.5 max-w-[270px]">
+          {mp?.active && mp.roomCode && (
+            <div className="pointer-events-auto bg-slate-950/92 border border-cyan-400/70 px-2.5 py-1.5 text-[11px] font-mono shadow-lg space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="text-slate-400">CODE:</span>
+                  <span data-testid="hud-room-code" className="font-bold text-cyan-300 tracking-widest">
+                    {mp.roomCode}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="copy-room-code-btn"
+                    onClick={handleCopyRoomCode}
+                    title="Raum-Code kopieren"
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedCode ? <Check className="w-2.5 h-2.5 text-emerald-400" /> : <Copy className="w-2.5 h-2.5" />}
+                    <span>{copiedCode ? 'Kopiert' : 'Copy'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mp-chat-toggle"
+                    onClick={() => setChatOpen((prev) => !prev)}
+                    title="Multiplayer Chat"
+                    className={`p-1 rounded border cursor-pointer ${
+                      chatOpen
+                        ? 'bg-cyan-400 border-cyan-300 text-slate-950'
+                        : 'bg-slate-900 border-slate-700 text-cyan-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    <MessageSquare className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center flex-wrap gap-1.5 text-[10px] text-slate-200">
+                <span data-testid="hud-online-count" className="text-emerald-400 font-bold tabular-nums">
+                  {mp.peers.length} Online
+                </span>
+                {mp.peers.map((peer) => (
+                  <span
+                    key={peer.id}
+                    className="inline-flex items-center gap-1 bg-slate-900 border border-slate-800 px-1.5 py-0.2 rounded"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: peer.color }} />
+                    <span className="truncate max-w-[70px]">{peer.name}</span>
+                  </span>
+                ))}
+              </div>
+
+              {chatOpen && (
+                <div className="pt-1 border-t border-slate-800 space-y-1">
+                  <div className="max-h-24 overflow-y-auto space-y-0.5 text-[10px]" data-testid="mp-chat-feed">
+                    {mp.chat.length === 0 ? (
+                      <div className="text-slate-500">Noch keine Nachrichten...</div>
+                    ) : (
+                      mp.chat.slice(-6).map((c) => (
+                        <div key={c.id} className="leading-tight break-words">
+                          <span className="font-bold" style={{ color: c.color }}>
+                            {c.playerName}:{' '}
+                          </span>
+                          <span className="text-slate-200">{c.text}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <form onSubmit={handleChatSubmit} className="flex gap-1">
+                    <input
+                      data-testid="mp-chat-input"
+                      type="text"
+                      maxLength={140}
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder="Nachricht..."
+                      className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 focus:border-cyan-400 focus:outline-none text-[10px] text-white"
+                    />
+                    <button
+                      type="submit"
+                      data-testid="mp-chat-send"
+                      aria-label="Senden"
+                      className="px-1.5 py-0.5 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 cursor-pointer"
+                    >
+                      <Send className="w-2.5 h-2.5" />
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+          )}
+
           {hud.activeQuest && (
             <div className="bg-slate-950/90 border-l-2 border-pink-500 px-2.5 py-1.5 text-[11px] font-mono shadow-lg">
               <div className="flex items-center gap-1.5 text-pink-300 font-bold">

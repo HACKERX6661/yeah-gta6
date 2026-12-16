@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CITY_ELEV,
   SEA_LEVEL,
   computeAtmosphereState,
   generateWorldBlueprint,
+  getItalianCanalAt,
   groundHeightAt,
   resolveWorldCollision,
+  riverCenterZ,
+  surfaceHeightAt,
   waveHeightAt,
 } from './worldGen';
 
@@ -84,11 +88,16 @@ test('ocean waves and anti-flashbang atmosphere remain calibrated across Clear/R
 
 test('LKW trucks match traffic lane directions and parked starter vehicles do not block traffic near spawn', () => {
   const world = generateWorldBlueprint(2026);
-  const parked = world.vehicles.filter((v) => !v.isTraffic && v.kind !== 'boat' && v.kind !== 'yacht');
-  const traffic = world.vehicles.filter((v) => v.isTraffic && v.kind !== 'boat' && v.kind !== 'yacht');
-  const vessels = world.vehicles.filter((v) => v.kind === 'boat' || v.kind === 'yacht');
-  assert.ok(vessels.length >= 10, 'Coastal ocean should spawn at least 10 boats and yachts');
+  const parked = world.vehicles.filter(
+    (v) => !v.isTraffic && v.kind !== 'boat' && v.kind !== 'yacht' && v.kind !== 'venetian_gondola',
+  );
+  const traffic = world.vehicles.filter(
+    (v) => v.isTraffic && v.kind !== 'boat' && v.kind !== 'yacht' && v.kind !== 'venetian_gondola',
+  );
+  const vessels = world.vehicles.filter((v) => v.kind === 'boat' || v.kind === 'yacht' || v.kind === 'venetian_gondola');
+  assert.ok(vessels.length >= 12, 'Coastal ocean & river should spawn at least 12 boats, yachts & gondolas');
   assert.ok(vessels.some((v) => v.kind === 'yacht'), 'Fleet should include luxury cruiser yachts');
+  assert.ok(vessels.some((v) => v.kind === 'venetian_gondola'), 'River should include Venetian gondolas');
   assert.ok(parked.some((v) => v.kind === 'racecar'), 'Parked Apex GT3 race car should appear along Ocean Drive');
 
   const faceStyles = new Set(world.pedestrians.map((p) => p.faceStyle).filter(Boolean));
@@ -148,4 +157,39 @@ test('LKW trucks match traffic lane directions and parked starter vehicles do no
       `Wild tree ${tree.id} must not spawn inside Ski Parkplatz`,
     );
   }
+});
+
+test('expanded city fills missing houses, adds backyard pools, fountains, Vice River, and arched bridges', () => {
+  const world = generateWorldBlueprint(2026);
+  assert.ok(world.houses.length >= 140, `Expected >= 140 houses across expanded blocks, got ${world.houses.length}`);
+  assert.ok(
+    world.houses.some((h) => Math.abs(h.x - -254) < 20 && Math.abs(h.z - -254) < 20 && Math.abs(h.groundY - CITY_ELEV) < 0.05),
+    'Missing NW block (-254, -254) must be populated with grounded houses',
+  );
+  assert.ok(
+    world.houses.some((h) => Math.abs(h.x - -314) < 20 && Math.abs(h.z - 46) < 20 && Math.abs(h.groundY - CITY_ELEV) < 0.05),
+    'West edge suburb block (-314, 46) must be populated with grounded houses',
+  );
+  const poolHouses = world.houses.filter((h) => h.hasPool);
+  assert.ok(poolHouses.length >= 25, `Expected >= 25 backyard pools, got ${poolHouses.length}`);
+  assert.ok(world.fountains.length >= 5, 'Should place fountains in downtown plazas and riverfront parks');
+  assert.equal(world.bridges.length, 8, 'Vice Coast River should have 8 road bridges');
+
+  // Verify Vice Coast River carves deep channel and bridges cross cleanly above sea level
+  const midRiverZ = riverCenterZ(16);
+  assert.ok(groundHeightAt(16, midRiverZ) < -1.5, 'Vice Riverbed must be carved deep enough for boats');
+  assert.ok(surfaceHeightAt(16, midRiverZ) > CITY_ELEV + 0.8, 'Arched bridge deck should rise smoothly above river');
+
+  // Verify cars drive across river bridges without falling or colliding, and boats navigate inside river & Grado canal
+  const bridgeDrive = resolveWorldCollision(16, midRiverZ, 2.0, world, false);
+  assert.equal(bridgeDrive.hitStructure, false, 'Cars must drive cleanly over Vice River bridge');
+
+  const riverBoat = resolveWorldCollision(-40, riverCenterZ(-40), 1.75, world, true);
+  assert.ok(riverBoat.x < 0 && Math.abs(riverBoat.z - riverCenterZ(-40)) < 10, 'River boats must not snap to x=150');
+
+  const gradoCanal = getItalianCanalAt(-720, 64);
+  assert.ok(gradoCanal !== null && gradoCanal.axis === 'x', 'Grado Italy must have a carved E-W canal');
+  assert.ok(groundHeightAt(-720, 64) < -1.2, 'Grado canal riverbed must be underwater');
+  const canalGondola = resolveWorldCollision(-700, 64, 1.75, world, true);
+  assert.equal(canalGondola.x, -700, 'Gondola navigates freely inside Grado canal without snapping');
 });

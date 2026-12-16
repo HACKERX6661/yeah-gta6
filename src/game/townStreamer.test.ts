@@ -41,4 +41,10 @@ test('generated towns alternate autobahn and outer country roads and include wel
 
   assert.ok(n1.buildings.length === 3, 'Each streamed town includes enterable Bank, Market, and Armory');
   assert.ok(n1.trees.length >= 20, 'Connecting highway is lined with roadside forest');
+  assert.ok(n1.fountains.length >= 1, 'Each streamed town includes a piazza fountain');
+  assert.ok(n1.houses.some((h) => h.hasPool), 'Streamed villas include backyard pools');
+
+  assert.ok(w1.canal && w1.canal.bridges.length === 3, 'Grado, Italy includes a stone canal with 3 arched bridges');
+  assert.equal(w1.gondolas?.length, 3, 'Grado, Italy spawns 3 Venetian gondolas inside the canal');
+  assert.equal(n1.canal, undefined, 'Graz (Austria) does not spawn an Italian canal');
 });

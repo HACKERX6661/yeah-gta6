@@ -76,6 +76,31 @@ export function normalizeRoomCode(raw: unknown): string {
     .slice(0, 8);
 }
 
+export function generateRandomRoomCode(rng: () => number = Math.random): string {
+  let code = '';
+  for (let i = 0; i < 5; i++) {
+    code += CODE_CHARS[Math.floor(rng() * CODE_CHARS.length) % CODE_CHARS.length];
+  }
+  return code;
+}
+
+export function makePeerIdForRoom(rawCode: string): string {
+  const code = normalizeRoomCode(rawCode);
+  return `vicecoast-rm-v1-${code}`;
+}
+
+export function isStaticOnlyHost(protocol: string, hostname: string, hasServerOverride = false): boolean {
+  if (hasServerOverride) return false;
+  if (protocol === 'file:') return true;
+  const host = (hostname || '').toLowerCase();
+  return (
+    host.endsWith('.github.io') ||
+    host === 'github.io' ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.netlify.app')
+  );
+}
+
 function presetToInitialHour(preset: TimePreset): number {
   switch (preset) {
     case 'sunrise':
@@ -162,13 +187,18 @@ export class RoomManager {
     playerName: string,
     timePreset: TimePreset = 'sunrise',
     weather: WeatherMode = 'clear',
+    forcedCode?: string,
   ): {
     code: string;
     player: RemotePlayerState;
     room: ManagedRoom;
   } {
     this.leaveRoom(socketId);
-    const code = this.generateUniqueCode();
+    const normalizedForced = forcedCode ? normalizeRoomCode(forcedCode) : '';
+    const code =
+      normalizedForced.length >= 4 && !this.rooms.has(normalizedForced)
+        ? normalizedForced
+        : this.generateUniqueCode();
     const now = Date.now();
     const color = PLAYER_COLORS[0];
     const player: RemotePlayerState = {

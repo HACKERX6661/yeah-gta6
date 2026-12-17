@@ -10,23 +10,25 @@ function createStandaloneGameHtml(distDir: string): string | null {
 
   let html = fs.readFileSync(indexPath, 'utf-8');
 
-  // Inline built stylesheets cleanly
+  // Inline built stylesheets cleanly (function replacer prevents $&/$' expansion)
   html = html.replace(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/gi, (match, href: string) => {
     const cleanRel = href.replace(/^\.\//, '').replace(/^\//, '');
     const cssPath = path.join(distDir, cleanRel);
     if (!fs.existsSync(cssPath)) return match;
-    const css = fs.readFileSync(cssPath, 'utf-8').replace(/<\/style/gi, '<\\/style');
+    const css = fs.readFileSync(cssPath, 'utf-8').replace(/<\/style/gi, () => '<\\/style');
     return `<style>\n${css}\n</style>`;
   });
 
-  // Inline built module scripts cleanly
+  // Inline built module scripts cleanly (function replacer prevents $&/$' expansion)
+  const closeScript = '</' + 'script';
+  const closeScriptRegex = new RegExp(closeScript, 'gi');
   html = html.replace(
     /<script\b[^>]*type=["']module["'][^>]*src=["']([^"']+)["'][^>]*><\/script>/gi,
     (match, src: string) => {
       const cleanRel = src.replace(/^\.\//, '').replace(/^\//, '');
       const jsPath = path.join(distDir, cleanRel);
       if (!fs.existsSync(jsPath)) return match;
-      const js = fs.readFileSync(jsPath, 'utf-8').replace(/<\/script/gi, '<\\/script');
+      const js = fs.readFileSync(jsPath, 'utf-8').replace(closeScriptRegex, () => '<\\/script');
       return `<script type="module">\n${js}\n</script>`;
     },
   );

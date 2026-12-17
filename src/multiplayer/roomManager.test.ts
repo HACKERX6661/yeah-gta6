@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoomManager, normalizeRoomCode } from './roomManager';
+import {
+  RoomManager,
+  generateRandomRoomCode,
+  isStaticOnlyHost,
+  makePeerIdForRoom,
+  normalizeRoomCode,
+} from './roomManager';
 
 test('RoomManager creates unique room codes and lets peers join cleanly', () => {
   const manager = new RoomManager();
@@ -146,4 +152,23 @@ test('RoomManager safely ignores malformed or NaN payloads without throwing exce
   assert.equal(badSync?.world.weather, 'clear');
   assert.equal(badSync?.world.timePreset, 'day');
 });
+
+test('Serverless P2P helpers handle forced room codes, peer IDs, and static host detection', () => {
+  const manager = new RoomManager();
+  const created = manager.createRoom('p2p-host', 'Daniil', 'day', 'clear', 'k4m9p');
+  assert.equal(created.code, 'K4M9P');
+
+  const joinRes = manager.joinRoom('p2p-guest', 'K4M9P', 'Alex');
+  assert.equal(joinRes.ok, true);
+
+  const rnd = generateRandomRoomCode(() => 0.25);
+  assert.equal(rnd.length, 5);
+  assert.equal(makePeerIdForRoom(' k4m9p '), 'vicecoast-rm-v1-K4M9P');
+
+  assert.equal(isStaticOnlyHost('https:', 'hackerx6661.github.io', false), true);
+  assert.equal(isStaticOnlyHost('file:', '', false), true);
+  assert.equal(isStaticOnlyHost('https:', 'hackerx6661.github.io', true), false);
+  assert.equal(isStaticOnlyHost('http:', 'localhost', false), false);
+});
+
 

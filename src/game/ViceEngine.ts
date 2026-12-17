@@ -46,6 +46,7 @@ import {
   intersectRaySphere,
   resolveBodyImpulse,
   shouldTrafficStopForSignalOrCrosswalk,
+  stepHelicopterPhysics,
   stepSkiPhysics,
   stepVehiclePhysics,
 } from './physics';
@@ -108,6 +109,7 @@ interface ActiveVehicle {
   y: number;
   z: number;
   vx: number;
+  vy: number;
   vz: number;
   yaw: number;
   speed: number;
@@ -475,6 +477,7 @@ export class ViceEngine {
   private policeCheckAccum = 0;
   private streamCheckAccum = 0;
   private mpClient: MultiplayerClient | null = null;
+  private mpPvpEnabled = true;
   private mpSyncAccum = 0;
   private remotePlayers = new Map<string, RemotePlayerActor>();
 
@@ -1115,6 +1118,10 @@ export class ViceEngine {
     return kind === 'boat' || kind === 'yacht' || kind === 'venetian_gondola';
   }
 
+  private isHelicopter(kind: VehicleKind): kind is 'helicopter' {
+    return kind === 'helicopter';
+  }
+
   private speakNpcVoiceline(
     speaker: string,
     text: string,
@@ -1155,6 +1162,7 @@ export class ViceEngine {
       y: opts.y,
       z: opts.z,
       vx: 0,
+      vy: 0,
       vz: 0,
       yaw: opts.yaw,
       speed: 0,
@@ -1163,15 +1171,17 @@ export class ViceEngine {
       radius:
         opts.kind === 'yacht'
           ? 3.1
-          : opts.kind === 'truck'
-            ? 2.6
-            : opts.kind === 'swat'
-              ? 2.3
-              : opts.kind === 'boat'
-                ? 2.2
-                : opts.kind === 'venetian_gondola'
-                  ? 1.75
-                  : 2.0,
+          : opts.kind === 'helicopter'
+            ? 2.8
+            : opts.kind === 'truck'
+              ? 2.6
+              : opts.kind === 'swat'
+                ? 2.3
+                : opts.kind === 'boat'
+                  ? 2.2
+                  : opts.kind === 'venetian_gondola'
+                    ? 1.75
+                    : 2.0,
       mass:
         opts.kind === 'yacht'
           ? 6400
@@ -1179,25 +1189,29 @@ export class ViceEngine {
             ? 4800
             : opts.kind === 'swat'
               ? 3800
-              : opts.kind === 'suv'
-                ? 2200
-                : opts.kind === 'venetian_gondola'
-                  ? 650
-                  : opts.kind === 'formula'
-                    ? 860
-                    : opts.kind === 'racecar'
-                      ? 1280
-                      : 1450,
+              : opts.kind === 'helicopter'
+                ? 2600
+                : opts.kind === 'suv'
+                  ? 2200
+                  : opts.kind === 'venetian_gondola'
+                    ? 650
+                    : opts.kind === 'formula'
+                      ? 860
+                      : opts.kind === 'racecar'
+                        ? 1280
+                        : 1450,
       hp:
         opts.kind === 'swat'
           ? 260
-          : opts.kind === 'truck'
-            ? 240
-            : opts.kind === 'yacht'
-              ? 280
-              : opts.kind === 'venetian_gondola'
-                ? 130
-                : 150,
+          : opts.kind === 'helicopter'
+            ? 280
+            : opts.kind === 'truck'
+              ? 240
+              : opts.kind === 'yacht'
+                ? 280
+                : opts.kind === 'venetian_gondola'
+                  ? 130
+                  : 150,
       exploded: false,
       isTraffic: opts.isTraffic,
       isPursuit: opts.isPursuit,
@@ -1389,8 +1403,16 @@ export class ViceEngine {
     this.updateTracers(dt);
     this.updateRocketsAndExplosions(dt);
 
-    if (this.useComposer && this.composer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    if (this.useComposer && this.composer) {
+      try {
+        this.composer.render();
+      } catch {
+        this.useComposer = false;
+        this.renderer.render(this.scene, this.camera);
+      }
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     this.hudAccum += dt;
     if (this.hudAccum >= 0.125) {
@@ -1786,7 +1808,8 @@ export class ViceEngine {
     }
 
     if (this.keys.has('KeyQ')) this.camYaw += dt * 1.9;
-    if (this.keys.has('KeyC') || (!this.findNearestStation() && this.keys.has('KeyE'))) {
+    const inHeli = this.activeVehicle?.kind === 'helicopter';
+    if ((!inHeli && this.keys.has('KeyC')) || (!this.findNearestStation() && this.keys.has('KeyE'))) {
       this.camYaw -= dt * 1.9;
     }
 
@@ -2097,6 +2120,104 @@ export class ViceEngine {
 
   private updateDrivenVehicle(dt: number, fwd: number, steer: number, boost: boolean): void {
     const v = this.activeVehicle!;
+    const colWorld = this.getActiveCollisionWorld();
+
+    if (this.isHelicopter(v.kind)) {
+      const climbInput =
+        (this.keys.has('Space') ? 1 : 0) -
+        (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('KeyC') || this.keys.has('ControlLeft')
+          ? 1
+          : 0);
+      const floorY = Math.max(SEA_LEVEL + 0.15, surfaceHeightAt(v.x, v.z, colWorld.bridges));
+      const maxAltitude = Math.max(floorY + 145, 200);
+
+      const next = stepHelicopterPhysics(
+        {
+          x: v.x,
+          y: v.y,
+          z: v.z,
+          vx: v.vx,
+          vy: v.vy,
+          vz: v.vz,
+          yaw: v.yaw,
+          pitchTilt: v.pitchTilt,
+          rollTilt: v.rollTilt,
+          forwardSpeed: v.speed,
+        },
+        dt,
+        {
+          throttle: fwd,
+          steer,
+          climbInput,
+          floorY,
+          maxAltitude,
+          maxSpeed: 46,
+        },
+      );
+
+      let finalX = next.x;
+      let finalZ = next.z;
+      if (next.y < floorY + 14) {
+        const resolved = resolveWorldCollision(next.x, next.z, v.radius, colWorld, false, true);
+        finalX = resolved.x;
+        finalZ = resolved.z;
+        if (resolved.hitStructure || resolved.hitTree) {
+          v.vx = next.vx * 0.25;
+          v.vz = next.vz * 0.25;
+        } else {
+          v.vx = next.vx;
+          v.vz = next.vz;
+        }
+      } else {
+        const resolvedBounds = resolveWorldCollision(next.x, next.z, v.radius, {
+          halfSize: colWorld.halfSize,
+          houses: [],
+          buildings: [],
+          trees: [],
+          piers: colWorld.piers,
+          bridges: colWorld.bridges,
+        }, false, true);
+        finalX = resolvedBounds.x;
+        finalZ = resolvedBounds.z;
+        v.vx = next.vx;
+        v.vz = next.vz;
+      }
+
+      v.x = finalX;
+      v.y = next.y;
+      v.z = finalZ;
+      v.vy = next.vy;
+      v.yaw = next.yaw;
+      v.pitchTilt = next.pitchTilt;
+      v.rollTilt = next.rollTilt;
+      v.speed = Math.hypot(v.vx, v.vz);
+
+      v.rig.group.position.set(v.x, v.y, v.z);
+      v.rig.group.rotation.set(0, v.yaw, 0);
+      v.rig.chassisPivot.rotation.set(v.pitchTilt, 0, v.rollTilt);
+
+      const isAirborne = v.y > floorY + 0.25 || climbInput > 0;
+      const rotorRate = isAirborne || Math.abs(fwd) > 0.05 ? 24 : 11;
+      if (v.rig.mainRotor) v.rig.mainRotor.rotation.y += dt * rotorRate;
+      if (v.rig.tailRotor) v.rig.tailRotor.rotation.x += dt * (rotorRate * 1.25);
+
+      this.playerX = v.x;
+      this.playerY = v.y;
+      this.playerZ = v.z;
+      this.playerYaw = v.yaw;
+      this.isSwimming = false;
+      this.playerRig.group.visible = false;
+
+      if (!this.draggingMouse) {
+        const targetCamYaw = v.yaw + Math.PI;
+        let diff = targetCamYaw - this.camYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.camYaw += diff * Math.min(1, dt * 3.0);
+      }
+      return;
+    }
+
     const isBoat = this.isWaterVessel(v.kind);
     const maxSpeed =
       v.kind === 'formula'
@@ -2164,7 +2285,6 @@ export class ViceEngine {
       },
     );
 
-    const colWorld = this.getActiveCollisionWorld();
     const resolved = resolveWorldCollision(next.x, next.z, v.radius, colWorld, isBoat, false);
     const impactSpeed = Math.hypot(v.vx, v.vz);
 
@@ -2413,10 +2533,13 @@ export class ViceEngine {
     const px = this.activeVehicle ? this.activeVehicle.x : this.playerX;
     const pz = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
 
+    const colWorld = this.getActiveCollisionWorld();
+
     // 1. Vehicle-vs-Vehicle Crashes + Explosion Check (ZERO NOCLIP, with damage cooldown!)
     for (let i = 0; i < this.vehicles.length; i++) {
       const a = this.vehicles[i];
       if (this.isWaterVessel(a.kind) || a.exploded || a.trafficHidden) continue;
+      if (this.isHelicopter(a.kind) && a.y > surfaceHeightAt(a.x, a.z, colWorld.bridges) + 2.6) continue;
       if (a.crashCooldown > 0) a.crashCooldown = Math.max(0, a.crashCooldown - dt);
       if (Math.abs(a.x - px) > 125 || Math.abs(a.z - pz) > 125) continue;
 
@@ -2426,6 +2549,7 @@ export class ViceEngine {
       for (let j = i + 1; j < this.vehicles.length; j++) {
         const b = this.vehicles[j];
         if (this.isWaterVessel(b.kind) || b.exploded || b.trafficHidden) continue;
+        if (Math.abs(a.y - b.y) > 3.2) continue;
         if (aSpeedSq < 0.01 && b.vx * b.vx + b.vz * b.vz < 0.01 && a !== this.activeVehicle && b !== this.activeVehicle) {
           continue;
         }
@@ -2925,6 +3049,7 @@ export class ViceEngine {
       amount -= absorbed;
     }
     this.health = Math.max(0, this.health - amount);
+    this.lastMpSentAt = 0;
     if (this.health <= 0) {
       this.triggerWasted(reason);
     }
@@ -2934,6 +3059,8 @@ export class ViceEngine {
     this.gameState = 'wasted';
     this.wastedReason = reason;
     this.weaponWheelOpen = false;
+    this.lastMpSentAt = 0;
+    this.syncLocalMultiplayerState(0.1);
     this.audio.speak(`Wasted. ${reason}`, { priority: 'high' });
     this.audio.setPaused(true);
     this.onWastedChange(true);
@@ -2956,6 +3083,8 @@ export class ViceEngine {
     this.playerZ = this.world.playerSpawn.z;
     this.wastedReason = null;
     this.gameState = 'playing';
+    this.lastMpSentAt = 0;
+    this.syncLocalMultiplayerState(0.1);
     this.audio.setPaused(false);
     this.onWastedChange(false);
     this.setBanner('Discharged from Vice Hospital (-$500)');
@@ -2964,16 +3093,19 @@ export class ViceEngine {
 
   private updateCameraFollow(): void {
     const focusX = this.activeVehicle ? this.activeVehicle.x : this.playerX;
+    const isHeli = this.activeVehicle?.kind === 'helicopter';
     const focusY =
       (this.activeVehicle ? this.activeVehicle.y : this.playerY) +
-      (this.activeVehicle ? 1.8 : this.ridingGondola ? 1.2 : 1.55);
+      (isHeli ? 2.4 : this.activeVehicle ? 1.8 : this.ridingGondola ? 1.2 : 1.55);
     const focusZ = this.activeVehicle ? this.activeVehicle.z : this.playerZ;
 
-    const dist = this.activeVehicle
-      ? Math.max(8.8, this.camDist + 2.2)
-      : this.ridingGondola
-        ? Math.max(7.2, this.camDist)
-        : this.camDist;
+    const dist = isHeli
+      ? Math.max(12.5, this.camDist + 4.8)
+      : this.activeVehicle
+        ? Math.max(8.8, this.camDist + 2.2)
+        : this.ridingGondola
+          ? Math.max(7.2, this.camDist)
+          : this.camDist;
     const horiz = Math.cos(this.camPitch) * dist;
     const shake = this.cameraTrauma * this.cameraTrauma * 0.55;
     const camX = focusX + Math.sin(this.camYaw) * horiz + (Math.random() - 0.5) * shake;
@@ -3273,10 +3405,41 @@ export class ViceEngine {
           }
         }
       }
+      if (!detonate && this.mpClient) {
+        for (const rp of this.remotePlayers.values()) {
+          const rad = rp.state.inVehicle ? 2.6 : 1.3;
+          if (Math.hypot(rp.renderX - r.x, rp.renderY + 1.0 - r.y, rp.renderZ - r.z) < rad) {
+            detonate = true;
+            break;
+          }
+        }
+      }
       if (detonate) {
         this.scene.remove(r.mesh);
         this.rockets.splice(i, 1);
         this.spawnExplosion(r.x, r.y, r.z, 11);
+        if (this.mpClient) {
+          if (!this.mpPvpEnabled) {
+            for (const rp of this.remotePlayers.values()) {
+              if (Math.hypot(rp.renderX - r.x, rp.renderY + 1.0 - r.y, rp.renderZ - r.z) < 9.5) {
+                this.setBanner('🛡️ PvP ist vom Host deaktiviert');
+                break;
+              }
+            }
+          }
+          this.mpClient.sendShoot({
+            originX: r.x,
+            originY: r.y,
+            originZ: r.z,
+            dirX: 0,
+            dirY: 1,
+            dirZ: 0,
+            weapon: 'rpg',
+            damage: 90,
+            range: 2,
+            splashRadius: 9.5,
+          });
+        }
       }
     }
 
@@ -3325,6 +3488,41 @@ export class ViceEngine {
           this.addWantedHeat(ped.role === 'police' || ped.role === 'swat' ? 14 : 6);
         }
       }
+
+      if (this.mpClient) {
+        let nearPeer = false;
+        let aimX = fx;
+        let aimZ = fz;
+        let bestPeerDist = reach + 1.6;
+        for (const rp of this.remotePlayers.values()) {
+          const dx = rp.renderX - this.playerX;
+          const dz = rp.renderZ - this.playerZ;
+          const d = Math.hypot(dx, dz);
+          if (d < bestPeerDist && Math.abs(rp.renderY - this.playerY) < 3.0) {
+            bestPeerDist = d;
+            nearPeer = true;
+            if (d > 0.05) {
+              aimX = dx / d;
+              aimZ = dz / d;
+            }
+          }
+        }
+        if (nearPeer && !this.mpPvpEnabled) {
+          this.setBanner('🛡️ PvP ist vom Host deaktiviert');
+        }
+        this.mpClient.sendShoot({
+          originX: this.playerX,
+          originY: this.playerY + 1.0,
+          originZ: this.playerZ,
+          dirX: aimX,
+          dirY: 0,
+          dirZ: aimZ,
+          weapon: this.activeWeapon,
+          damage: dmg,
+          range: reach + 1.4,
+        });
+      }
+      this.emitHud();
       return;
     }
 
@@ -3375,13 +3573,25 @@ export class ViceEngine {
       const ndz = dz / len;
 
       let bestDist = spec.range;
-      let hitTarget: { type: 'heli' | 'ped' | 'veh' | 'prop'; ref?: ActivePedestrian | ActiveVehicle | ActiveProp } | null = null;
+      let hitTarget: { type: 'heli' | 'ped' | 'veh' | 'prop' | 'remote'; ref?: ActivePedestrian | ActiveVehicle | ActiveProp } | null = null;
 
       if (this.heliActive && this.heliHp > 0) {
         const dHeli = intersectRaySphere(ox, oy, oz, ndx, ndy, ndz, this.heliX, this.heliY + 1.4, this.heliZ, 4.2, bestDist);
         if (dHeli !== null && dHeli < bestDist) {
           bestDist = dHeli;
           hitTarget = { type: 'heli' };
+        }
+      }
+
+      if (this.mpClient) {
+        for (const rp of this.remotePlayers.values()) {
+          if (rp.state.health <= 0) continue;
+          const rad = rp.state.inVehicle ? (rp.state.vehicleKind === 'helicopter' ? 3.2 : 2.15) : 1.05;
+          const dRemote = intersectRaySphere(ox, oy, oz, ndx, ndy, ndz, rp.renderX, rp.renderY + 1.0, rp.renderZ, rad, bestDist);
+          if (dRemote !== null && dRemote < bestDist) {
+            bestDist = dRemote;
+            hitTarget = { type: 'remote' };
+          }
         }
       }
 
@@ -3412,6 +3622,10 @@ export class ViceEngine {
 
       this.spawnTracer(ox, oy, oz, ox + ndx * bestDist, oy + ndy * bestDist, oz + ndz * bestDist, '#fde047');
 
+      if (hitTarget?.type === 'remote' && this.mpClient && !this.mpPvpEnabled) {
+        this.setBanner('🛡️ PvP ist vom Host deaktiviert');
+      }
+
       if (this.mpClient && p === 0) {
         this.mpClient.sendShoot({
           originX: ox,
@@ -3421,7 +3635,7 @@ export class ViceEngine {
           dirY: ndy,
           dirZ: ndz,
           weapon: this.activeWeapon,
-          damage: spec.damage,
+          damage: spec.id === 'shotgun' ? 68 : spec.damage,
           range: spec.range,
         });
       }
@@ -4217,11 +4431,16 @@ export class ViceEngine {
       if (this.isWaterVessel(v.kind)) {
         this.playerY = waveHeightAt(this.playerX, this.playerZ, this.elapsed) - 0.8;
         this.audio.playSplash();
+      } else if (this.isHelicopter(v.kind)) {
+        const groundY = Math.max(SEA_LEVEL - 0.7, surfaceHeightAt(this.playerX, this.playerZ, this.getActiveCollisionWorld().bridges));
+        this.playerY = v.y - groundY > 4.5 ? v.y : groundY;
+        this.playerVy = 0;
+        v.vy = 0;
       } else {
         this.playerY = surfaceHeightAt(this.playerX, this.playerZ, this.getActiveCollisionWorld().bridges);
       }
       // Bail-Out Dive & Tuck-Roll when jumping from a fast vehicle!
-      if (speed > 5.0 && !this.isWaterVessel(v.kind)) {
+      if (speed > 5.0 && !this.isWaterVessel(v.kind) && !this.isHelicopter(v.kind)) {
         this.bailTimer = 0.68;
         this.bailVx = v.vx * 0.55 - Math.cos(v.yaw) * 4.5;
         this.bailVz = v.vz * 0.55 + Math.sin(v.yaw) * 4.5;
@@ -4278,6 +4497,7 @@ export class ViceEngine {
         swat: 'SWAT truck',
         racecar: 'Apex GT3 race car',
         formula: 'Vortex F1 racer',
+        helicopter: 'Maverick helicopter',
       };
       if (!wasMovingBoat && !wasTrafficCar) {
         this.audio.speak(`Entered ${enterNames[nearest.kind]}`, { priority: 'low' });
@@ -4374,7 +4594,32 @@ export class ViceEngine {
       return;
     }
 
-    const colorMap: Record<Exclude<VehicleKind, 'boat' | 'yacht' | 'venetian_gondola'>, string> = {
+    if (this.isHelicopter(kind)) {
+      const colWorld = this.getActiveCollisionWorld();
+      const rawX = this.playerX + Math.sin(this.playerYaw) * 6.5;
+      const rawZ = this.playerZ + Math.cos(this.playerYaw) * 6.5;
+      const resolved = resolveWorldCollision(rawX, rawZ, 3.4, colWorld, false, true);
+      const sy = Math.max(SEA_LEVEL + 0.25, surfaceHeightAt(resolved.x, resolved.z, colWorld.bridges));
+      const heli = this.spawnActiveVehicle({
+        id: `spawn-heli-${Date.now()}`,
+        kind: 'helicopter',
+        x: resolved.x,
+        y: sy,
+        z: resolved.z,
+        yaw: this.playerYaw,
+        bodyColor: '#0284c7',
+        isTraffic: false,
+        isPursuit: false,
+      });
+      this.activeVehicle = heli;
+      this.isSwimming = false;
+      this.setBanner('🚁 Maverick Helikopter geliefert! Space = Steigen · Shift/C = Sinken');
+      this.audio.speak('Maverick helicopter delivered', { priority: 'normal' });
+      this.emitHud();
+      return;
+    }
+
+    const colorMap: Record<Exclude<VehicleKind, 'boat' | 'yacht' | 'venetian_gondola' | 'helicopter'>, string> = {
       supercar: '#ec4899',
       coupe: '#f59e0b',
       suv: '#06b6d4',
@@ -4399,7 +4644,7 @@ export class ViceEngine {
       isPursuit: false,
     });
     this.activeVehicle = car;
-    const labelMap: Record<Exclude<VehicleKind, 'boat' | 'yacht' | 'venetian_gondola'>, string> = {
+    const labelMap: Record<Exclude<VehicleKind, 'boat' | 'yacht' | 'venetian_gondola' | 'helicopter'>, string> = {
       supercar: 'Vice GT Supercar',
       coupe: 'Veloce Sport Coupe',
       suv: 'Patriot 4x4 SUV',
@@ -4530,8 +4775,16 @@ export class ViceEngine {
 
   public capturePhotoDataUrl(): string | null {
     if (this.disposed) return null;
-    if (this.useComposer && this.composer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    if (this.useComposer && this.composer) {
+      try {
+        this.composer.render();
+      } catch {
+        this.useComposer = false;
+        this.renderer.render(this.scene, this.camera);
+      }
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     return this.canvas.toDataURL('image/png');
   }
 
@@ -4666,25 +4919,27 @@ export class ViceEngine {
     const vehicleLabel = (k: VehicleKind): string =>
       k === 'formula'
         ? 'Vortex F1 Racer'
-        : k === 'racecar'
-          ? 'Apex GT3 Race Car'
-          : k === 'supercar'
-            ? 'Cheetah V12'
-            : k === 'police'
-              ? 'VCPD Interceptor'
-              : k === 'swat'
-                ? 'SWAT Enforcer'
-                : k === 'truck'
-                  ? 'LKW Heavy Cargo'
-                  : k === 'coupe'
-                    ? 'Dominator GT'
-                    : k === 'suv'
-                      ? 'Patriot LX'
-                      : k === 'yacht'
-                        ? 'Marquis Yacht'
-                        : k === 'venetian_gondola'
-                          ? 'Venetian Gondola'
-                          : 'Squalo Offshore';
+        : k === 'helicopter'
+          ? 'Maverick Helikopter'
+          : k === 'racecar'
+            ? 'Apex GT3 Race Car'
+            : k === 'supercar'
+              ? 'Cheetah V12'
+              : k === 'police'
+                ? 'VCPD Interceptor'
+                : k === 'swat'
+                  ? 'SWAT Enforcer'
+                  : k === 'truck'
+                    ? 'LKW Heavy Cargo'
+                    : k === 'coupe'
+                      ? 'Dominator GT'
+                      : k === 'suv'
+                        ? 'Patriot LX'
+                        : k === 'yacht'
+                          ? 'Marquis Yacht'
+                          : k === 'venetian_gondola'
+                            ? 'Venetian Gondola'
+                            : 'Squalo Offshore';
 
     const entities: MinimapEntity[] = this.vehicles
       .filter((v) => !v.trafficHidden)
@@ -4694,13 +4949,15 @@ export class ViceEngine {
         z: v.z,
         kind: (this.isWaterVessel(v.kind)
           ? 'boat'
-          : v.kind === 'police'
-            ? 'police'
-            : v.kind === 'truck'
-              ? 'truck'
-              : v.kind === 'swat'
-                ? 'swat'
-                : 'car'),
+          : v.kind === 'helicopter'
+            ? 'heli'
+            : v.kind === 'police'
+              ? 'police'
+              : v.kind === 'truck'
+                ? 'truck'
+                : v.kind === 'swat'
+                  ? 'swat'
+                  : 'car'),
       }));
     for (const p of this.pedestrians) {
       if (p.role === 'gang' && p.hp > 0) entities.push({ x: p.x, z: p.z, kind: 'gang' });
@@ -4800,9 +5057,13 @@ export class ViceEngine {
     });
   }
 
-  public setMultiplayerClient(client: MultiplayerClient | null, initialWorld?: { hour: number; weather: WeatherMode }): void {
+  public setMultiplayerClient(
+    client: MultiplayerClient | null,
+    initialWorld?: { hour: number; weather: WeatherMode; pvpEnabled?: boolean },
+  ): void {
     this.clearRemotePlayers();
     this.mpClient = client;
+    this.mpPvpEnabled = initialWorld?.pvpEnabled ?? true;
     this.mpSyncAccum = 0;
 
     if (!client) {
@@ -4846,21 +5107,43 @@ export class ViceEngine {
         }
       },
       onPlayerShot: (shot) => {
-        this.spawnTracer(shot.originX, shot.originY, shot.originZ, shot.hitX, shot.hitY, shot.hitZ, '#38bdf8');
+        if (shot.weapon !== 'unarmed' && shot.weapon !== 'knife') {
+          this.spawnTracer(shot.originX, shot.originY, shot.originZ, shot.hitX, shot.hitY, shot.hitZ, '#38bdf8');
+        }
         const dist = Math.hypot(shot.originX - this.playerX, shot.originZ - this.playerZ);
-        if (dist < 90 && (shot.weapon === 'pistol' || shot.weapon === 'smg' || shot.weapon === 'shotgun' || shot.weapon === 'rifle' || shot.weapon === 'rpg')) {
-          this.audio.playGunshot(shot.weapon);
+        if (dist < 90) {
+          if (shot.weapon === 'unarmed' || shot.weapon === 'knife') {
+            this.audio.playPunch();
+          } else if (shot.weapon === 'pistol' || shot.weapon === 'smg' || shot.weapon === 'shotgun' || shot.weapon === 'rifle' || shot.weapon === 'rpg') {
+            this.audio.playGunshot(shot.weapon);
+          }
         }
       },
       onPlayerHit: (hit) => {
         const localId = client.getLocalPlayerId();
         if (hit.targetId === localId && this.gameState === 'playing') {
+          this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.55);
+          this.staggerTimer = 0.25;
+          this.setBanner(`💥 Von ${hit.shooterName} getroffen! (-${hit.damage} HP)`);
           this.damagePlayer(hit.damage, `Eliminiert von ${hit.shooterName}`);
+          this.emitHud();
         } else if (hit.shooterId === localId) {
           this.setBanner(hit.fatal ? `Eliminiert! (${hit.damage} DMG)` : `Treffer (-${hit.damage} HP)`);
+          this.emitHud();
         }
       },
       onWorldSync: (worldSync) => {
+        const prevPvp = this.mpPvpEnabled;
+        if (typeof worldSync.pvpEnabled === 'boolean') {
+          this.mpPvpEnabled = worldSync.pvpEnabled;
+          if (worldSync.pvpEnabled !== prevPvp) {
+            this.setBanner(
+              worldSync.pvpEnabled
+                ? '⚔️ Host hat Spieler-Attacken (PvP) aktiviert!'
+                : '🛡️ Host hat Spieler-Attacken (PvP) deaktiviert',
+            );
+          }
+        }
         this.hour = worldSync.hour;
         this.weather = worldSync.weather;
         this.syncAtmosphere();
@@ -4880,6 +5163,20 @@ export class ViceEngine {
       },
     });
 
+    this.emitHud();
+  }
+
+  public setMultiplayerPvp(enabled: boolean): void {
+    if (!this.mpClient) return;
+    const info = this.mpClient.getHudInfo();
+    if (!info.isHost) return;
+    this.mpPvpEnabled = enabled;
+    this.mpClient.sendWorldSync({ pvpEnabled: enabled });
+    this.setBanner(
+      enabled
+        ? '⚔️ PvP aktiviert: Spieler können sich attackieren!'
+        : '🛡️ PvP deaktiviert: Kein Schaden unter Spielern',
+    );
     this.emitHud();
   }
 
@@ -5027,9 +5324,15 @@ export class ViceEngine {
         for (const w of actor.vehicleRig.rig.wheels) {
           w.rotation.x += s.speed * dt * 1.4;
         }
+        if (actor.vehicleRig.rig.mainRotor) {
+          actor.vehicleRig.rig.mainRotor.rotation.y += dt * 20;
+        }
+        if (actor.vehicleRig.rig.tailRotor) {
+          actor.vehicleRig.rig.tailRotor.rotation.x += dt * 26;
+        }
         actor.humanRig.group.visible = false;
         actor.contactShadow.visible = false;
-        actor.nameSprite.position.set(actor.renderX, actor.renderY + 2.75, actor.renderZ);
+        actor.nameSprite.position.set(actor.renderX, actor.renderY + (s.vehicleKind === 'helicopter' ? 3.5 : 2.75), actor.renderZ);
       } else {
         if (actor.vehicleRig) {
           actor.vehicleRig.rig.group.visible = false;

@@ -40,6 +40,7 @@ interface GameHudProps {
   onFireWeapon: () => void;
   onInteractNearest: () => void;
   onSendChat: (text: string) => void;
+  onTogglePvp: (enabled: boolean) => void;
   gpsTargets: GpsTarget[];
   quests: QuestSpec[];
 }
@@ -80,6 +81,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onFireWeapon,
   onInteractNearest,
   onSendChat,
+  onTogglePvp,
   gpsTargets,
   quests,
 }) => {
@@ -229,6 +231,16 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <span data-testid="hud-online-count" className="text-emerald-400 font-bold tabular-nums">
                   {mp.peers.length} Online
                 </span>
+                <span
+                  data-testid="hud-pvp-badge"
+                  className={`px-1.5 py-0.2 rounded border font-bold ${
+                    mp.pvpEnabled
+                      ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                      : 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200'
+                  }`}
+                >
+                  {mp.pvpEnabled ? '⚔️ PvP AN' : '🛡️ PvP AUS'}
+                </span>
                 {mp.peers.map((peer) => (
                   <span
                     key={peer.id}
@@ -342,6 +354,19 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </div>
               )}
               <span
+                data-testid="hud-health"
+                className={`font-mono font-bold text-xs sm:text-sm tabular-nums ${
+                  hud.health <= 30 ? 'text-rose-400' : 'text-rose-300'
+                }`}
+              >
+                ♥ {hud.health}
+              </span>
+              {hud.armor > 0 && (
+                <span className="font-mono font-bold text-xs sm:text-sm text-sky-300 tabular-nums">
+                  🛡 {hud.armor}
+                </span>
+              )}
+              <span
                 data-testid="hud-money"
                 className="font-mono font-bold text-base sm:text-xl text-emerald-400 tabular-nums"
               >
@@ -367,7 +392,10 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
 
             {hud.inVehicle && hud.vehicleName && (
-              <div className="font-mono text-[11px] sm:text-xs text-pink-300 font-semibold tabular-nums">
+              <div
+                data-testid="hud-vehicle"
+                className="font-mono text-[11px] sm:text-xs text-pink-300 font-semibold tabular-nums"
+              >
                 {hud.vehicleName} · {hud.speedMph} MPH
               </div>
             )}
@@ -484,6 +512,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               onSetRadio={onSetRadio}
               onStartQuest={onStartQuest}
               onSetWantedStars={onSetWantedStars}
+              onTogglePvp={onTogglePvp}
             />
           ) : (
             <div className="flex flex-col items-end gap-1.5">
@@ -551,7 +580,11 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <span className="text-pink-300 font-semibold">
                   {hud.radioStation === 'off' ? 'Radio Off' : `FM: ${hud.radioStation.toUpperCase()}`}
                 </span>
-                <span className="text-slate-400"> · Tab Phone · F Car/Boat · E Shop/Gondola · K Skis · G Wheel · V Shoot</span>
+                <span className="text-slate-400">
+                  {hud.vehicleKind === 'helicopter'
+                    ? ' · Space Steigen · Shift/C Sinken · WASD Fliegen · F Aussteigen'
+                    : ' · Tab Phone · F Car/Boat · E Shop/Gondola · K Skis · G Wheel · V Shoot'}
+                </span>
               </div>
             </div>
           )}

@@ -403,6 +403,7 @@ export default function App() {
           onFireWeapon={() => engineRef.current?.fireActiveWeapon()}
           onInteractNearest={() => engineRef.current?.interactNearest()}
           onSendChat={(text: string) => engineRef.current?.sendChatMessage(text)}
+          onTogglePvp={(enabled: boolean) => engineRef.current?.setMultiplayerPvp(enabled)}
           gpsTargets={world?.gpsTargets ?? []}
           quests={world?.quests ?? []}
         />

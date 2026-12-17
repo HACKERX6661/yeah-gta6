@@ -21,7 +21,8 @@ export type VehicleKind =
   | 'swat'
   | 'boat'
   | 'yacht'
-  | 'venetian_gondola';
+  | 'venetian_gondola'
+  | 'helicopter';
 
 export type FaceStyle = 'smile' | 'shades' | 'glasses' | 'smirk' | 'serious' | 'cheerful';
 export type FacialHairStyle = 'none' | 'mustache' | 'goatee' | 'stubble';

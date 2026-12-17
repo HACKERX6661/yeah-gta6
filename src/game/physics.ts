@@ -92,6 +92,107 @@ export function stepVehiclePhysics(
   };
 }
 
+export interface HelicopterPhysicsState {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  yaw: number;
+  pitchTilt: number;
+  rollTilt: number;
+  forwardSpeed: number;
+}
+
+export interface HelicopterControlInput {
+  throttle: number; // -1..1
+  steer: number; // -1..1
+  climbInput: number; // -1..1 (Space = +1, Shift/C = -1)
+  floorY: number;
+  maxAltitude: number;
+  maxSpeed?: number;
+}
+
+export function stepHelicopterPhysics(
+  state: HelicopterPhysicsState,
+  dt: number,
+  input: HelicopterControlInput,
+): HelicopterPhysicsState {
+  const safeDt = Math.min(0.05, Math.max(0.001, dt));
+  const maxSpd = input.maxSpeed ?? 44;
+  const steerRate = 1.95;
+  const nextYaw = state.yaw - input.steer * steerRate * safeDt;
+
+  const fwdX = Math.sin(nextYaw);
+  const fwdZ = Math.cos(nextYaw);
+  const airborne = state.y > input.floorY + 0.15 || input.climbInput > 0;
+
+  let vx = state.vx;
+  let vz = state.vz;
+  if (Math.abs(input.throttle) > 0.01) {
+    const accel = airborne ? 26 : 12;
+    vx += fwdX * input.throttle * accel * safeDt;
+    vz += fwdZ * input.throttle * accel * safeDt;
+  }
+
+  const drag = airborne ? 1.05 : 4.2;
+  const damp = Math.max(0, 1 - safeDt * drag);
+  vx *= damp;
+  vz *= damp;
+
+  const horizSpd = Math.hypot(vx, vz);
+  if (horizSpd > maxSpd) {
+    const scale = maxSpd / horizSpd;
+    vx *= scale;
+    vz *= scale;
+  }
+
+  let vy = state.vy;
+  if (input.climbInput > 0.01) {
+    vy += 24 * safeDt;
+  } else if (input.climbInput < -0.01) {
+    vy -= 22 * safeDt;
+  } else {
+    vy *= Math.max(0, 1 - safeDt * 6.5);
+    if (Math.abs(vy) < 0.05) vy = 0;
+  }
+  vy = Math.max(-16, Math.min(18, vy));
+
+  const nextX = state.x + vx * safeDt;
+  const nextZ = state.z + vz * safeDt;
+  let nextY = state.y + vy * safeDt;
+
+  if (nextY <= input.floorY) {
+    nextY = input.floorY;
+    if (vy < 0) vy = 0;
+  } else if (nextY > input.maxAltitude) {
+    nextY = input.maxAltitude;
+    if (vy > 0) vy = 0;
+  }
+
+  const grounded = nextY <= input.floorY + 0.08 && input.climbInput <= 0;
+  const targetPitch = grounded ? 0 : input.throttle * 0.16;
+  const targetRoll = grounded ? 0 : -input.steer * 0.18;
+  const tiltLerp = Math.min(1, safeDt * 7.5);
+  const pitchTilt = state.pitchTilt + (targetPitch - state.pitchTilt) * tiltLerp;
+  const rollTilt = state.rollTilt + (targetRoll - state.rollTilt) * tiltLerp;
+  const forwardSpeed = vx * fwdX + vz * fwdZ;
+
+  return {
+    x: nextX,
+    y: nextY,
+    z: nextZ,
+    vx,
+    vy,
+    vz,
+    yaw: nextYaw,
+    pitchTilt,
+    rollTilt,
+    forwardSpeed,
+  };
+}
+
 export function resolveBodyImpulse(
   a: PhysicsBody,
   b: PhysicsBody,

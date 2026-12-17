@@ -80,6 +80,7 @@ export class MultiplayerClient {
   private localPlayerName = 'Player';
   private isHost = false;
   private connected = false;
+  private pvpEnabled = true;
   private peers = new Map<string, RemotePlayerState>();
   private chat: MultiplayerChatMessage[] = [];
   private callbacks: MultiplayerCallbacks = {};
@@ -110,6 +111,7 @@ export class MultiplayerClient {
       localPlayerId: this.localPlayerId,
       localPlayerName: this.localPlayerName,
       connected: this.connected,
+      pvpEnabled: this.pvpEnabled,
       peers: peerList,
       chat: [...this.chat],
     };
@@ -163,6 +165,7 @@ export class MultiplayerClient {
     this.localPlayerId = snap.playerId;
     this.isHost = snap.isHost;
     this.connected = true;
+    this.pvpEnabled = typeof snap.world?.pvpEnabled === 'boolean' ? snap.world.pvpEnabled : true;
     this.peers.clear();
     for (const p of snap.players) {
       this.peers.set(p.id, p);
@@ -397,6 +400,7 @@ export class MultiplayerClient {
           error?: string;
           isHost?: boolean;
           players?: RemotePlayerState[];
+          world?: RoomWorldState;
           events?: ServerMessage[];
         };
         if (!data.ok) {
@@ -410,6 +414,11 @@ export class MultiplayerClient {
 
         if (typeof data.isHost === 'boolean' && data.isHost !== this.isHost) {
           this.isHost = data.isHost;
+          countChanged = true;
+        }
+        if (data.world && typeof data.world.pvpEnabled === 'boolean' && data.world.pvpEnabled !== this.pvpEnabled) {
+          this.pvpEnabled = data.world.pvpEnabled;
+          this.callbacks.onWorldSync?.(data.world);
           countChanged = true;
         }
 
@@ -539,12 +548,14 @@ export class MultiplayerClient {
       case 'world:sync': {
         const synced = mgr.syncWorld(senderId, msg);
         if (synced) {
+          this.pvpEnabled = synced.world.pvpEnabled;
           const out: ServerMessage = {
             type: 'world:sync',
             world: synced.world,
             byPlayerId: senderId,
           };
           this.broadcastP2P(out, senderId);
+          this.callbacks.onRoomUpdated?.(this.getHudInfo());
         }
         break;
       }
@@ -872,9 +883,13 @@ export class MultiplayerClient {
         break;
       }
       case 'world:sync': {
+        if (typeof msg.world.pvpEnabled === 'boolean') {
+          this.pvpEnabled = msg.world.pvpEnabled;
+        }
         if (msg.byPlayerId !== this.localPlayerId) {
           this.callbacks.onWorldSync?.(msg.world);
         }
+        this.callbacks.onRoomUpdated?.(this.getHudInfo());
         break;
       }
       case 'room:chat': {
@@ -1017,12 +1032,22 @@ export class MultiplayerClient {
     weapon: WeaponId;
     damage: number;
     range: number;
+    splashRadius?: number;
   }): void {
     this.sendAction({ type: 'player:shoot', ...payload });
   }
 
-  public sendWorldSync(patch: { timePreset?: TimePreset; weather?: WeatherMode; hour?: number }): void {
+  public sendWorldSync(patch: {
+    timePreset?: TimePreset;
+    weather?: WeatherMode;
+    hour?: number;
+    pvpEnabled?: boolean;
+  }): void {
     if (!this.isHost) return;
+    if (typeof patch.pvpEnabled === 'boolean') {
+      this.pvpEnabled = patch.pvpEnabled;
+      this.callbacks.onRoomUpdated?.(this.getHudInfo());
+    }
     this.sendAction({ type: 'world:sync', ...patch });
   }
 

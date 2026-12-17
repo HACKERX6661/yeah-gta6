@@ -171,4 +171,70 @@ test('Serverless P2P helpers handle forced room codes, peer IDs, and static host
   assert.equal(isStaticOnlyHost('http:', 'localhost', false), false);
 });
 
+test('Host can toggle PvP attack rules and helicopter vehicles sync cleanly', () => {
+  const manager = new RoomManager();
+  const created = manager.createRoom('host-pvp', 'Host', 'day', 'clear');
+  assert.equal(created.room.world.pvpEnabled, true);
+
+  const joined = manager.joinRoom('guest-pvp', created.code, 'Guest');
+  assert.equal(joined.ok, true);
+
+  // Guest enters a helicopter -> validated cleanly
+  const heliState = manager.updatePlayerState('guest-pvp', {
+    x: 92,
+    y: 18,
+    z: 16,
+    yaw: 0,
+    speed: 12,
+    health: 100,
+    weapon: 'unarmed',
+    inVehicle: true,
+    vehicleKind: 'helicopter',
+    vehicleColor: '#0284c7',
+    wearingSkis: false,
+    isSwimming: false,
+    wantedStars: 0,
+  });
+  assert.equal(heliState?.player.vehicleKind, 'helicopter');
+
+  // Guest cannot disable PvP (only Host)
+  assert.equal(manager.syncWorld('guest-pvp', { pvpEnabled: false }), null);
+
+  // Host disables PvP -> attacks deal 0 damage
+  const disabled = manager.syncWorld('host-pvp', { pvpEnabled: false });
+  assert.equal(disabled?.world.pvpEnabled, false);
+
+  const blockedPunch = manager.processShoot('host-pvp', {
+    originX: 89.5,
+    originY: 18.5,
+    originZ: 16,
+    dirX: 1,
+    dirY: 0,
+    dirZ: 0,
+    weapon: 'unarmed',
+    damage: 24,
+    range: 4,
+  });
+  assert.ok(blockedPunch);
+  assert.equal(blockedPunch?.hitTarget, undefined);
+
+  // Host re-enables PvP -> melee & splash attacks hit target
+  const enabled = manager.syncWorld('host-pvp', { pvpEnabled: true });
+  assert.equal(enabled?.world.pvpEnabled, true);
+
+  const hitHeli = manager.processShoot('host-pvp', {
+    originX: 88,
+    originY: 18.5,
+    originZ: 16,
+    dirX: 1,
+    dirY: 0,
+    dirZ: 0,
+    weapon: 'rpg',
+    damage: 80,
+    range: 20,
+  });
+  assert.ok(hitHeli?.hitTarget);
+  assert.equal(hitHeli?.hitTarget?.targetId, 'guest-pvp');
+  assert.equal(hitHeli?.hitTarget?.damage, 80);
+});
 

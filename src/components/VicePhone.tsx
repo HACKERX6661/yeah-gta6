@@ -3,8 +3,11 @@ import {
   Car,
   CheckCircle2,
   Compass,
+  Crosshair,
   Flame,
+  Navigation,
   Radio,
+  Shield,
   ShieldAlert,
   Ship,
   Star,
@@ -39,6 +42,7 @@ interface VicePhoneProps {
   onSetRadio: (station: RadioStation) => void;
   onStartQuest: (questId: string) => void;
   onSetWantedStars: (stars: number) => void;
+  onTogglePvp: (enabled: boolean) => void;
 }
 
 export const VicePhone: React.FC<VicePhoneProps> = ({
@@ -56,8 +60,10 @@ export const VicePhone: React.FC<VicePhoneProps> = ({
   onSetRadio,
   onStartQuest,
   onSetWantedStars,
+  onTogglePvp,
 }) => {
   const [app, setApp] = useState<PhoneAppId>('quests');
+  const mp = hud.multiplayer;
 
   const tabs: Array<{ id: PhoneAppId; label: string; icon: React.ReactNode }> = [
     { id: 'quests', label: 'Quests', icon: <Star className="w-3.5 h-3.5" /> },
@@ -103,6 +109,61 @@ export const VicePhone: React.FC<VicePhoneProps> = ({
           </button>
         ))}
       </div>
+
+      {/* Multiplayer Host PvP Toggle / Guest Status */}
+      {mp?.active && (
+        <div className="px-3 pt-2 pb-1 bg-slate-900/90 border-b border-slate-800">
+          {mp.isHost ? (
+            <button
+              type="button"
+              data-testid="phone-pvp-toggle"
+              onClick={() => onTogglePvp(!mp.pvpEnabled)}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded border text-[11px] font-semibold cursor-pointer transition-colors ${
+                mp.pvpEnabled
+                  ? 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/70 text-rose-200'
+                  : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                {mp.pvpEnabled ? (
+                  <Crosshair className="w-3.5 h-3.5 text-rose-400" />
+                ) : (
+                  <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                )}
+                <span>Spieler attackieren</span>
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
+                  mp.pvpEnabled ? 'bg-rose-500 text-slate-950' : 'bg-emerald-500 text-slate-950'
+                }`}
+              >
+                {mp.pvpEnabled ? 'AN' : 'AUS'}
+              </span>
+            </button>
+          ) : (
+            <div
+              data-testid="phone-pvp-status"
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded border border-slate-700 bg-slate-900 text-[11px]"
+            >
+              <span className="flex items-center gap-1.5 text-slate-300">
+                {mp.pvpEnabled ? (
+                  <Crosshair className="w-3.5 h-3.5 text-rose-400" />
+                ) : (
+                  <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                )}
+                <span>PvP (Host-Regel)</span>
+              </span>
+              <span
+                className={`font-mono text-[10px] font-bold ${
+                  mp.pvpEnabled ? 'text-rose-300' : 'text-emerald-300'
+                }`}
+              >
+                {mp.pvpEnabled ? 'AN' : 'AUS'}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Active App Body */}
       <div className="p-3 space-y-2.5 text-xs">
@@ -277,11 +338,12 @@ export const VicePhone: React.FC<VicePhoneProps> = ({
         {app === 'garage' && (
           <>
             <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-              Instant Vehicle &amp; Boat Delivery
+              Instant Vehicle, Boat &amp; Heli Delivery
             </div>
             <div className="space-y-1.5 max-h-[250px] overflow-y-auto pr-0.5">
               {(
                 [
+                  { kind: 'helicopter', label: 'Maverick Helikopter', badge: 'Fly' },
                   { kind: 'racecar', label: 'Apex GT3 Race Car', badge: 'GT3' },
                   { kind: 'formula', label: 'Vortex F1 Racer', badge: 'F1' },
                   { kind: 'supercar', label: 'Cheetah V12 Supercar', badge: 'Fast' },
@@ -297,11 +359,14 @@ export const VicePhone: React.FC<VicePhoneProps> = ({
               ).map((item) => (
                 <button
                   key={item.kind}
+                  data-testid={`spawn-${item.kind}-btn`}
                   onClick={() => onSpawnVehicle(item.kind)}
                   className="w-full flex items-center justify-between px-2.5 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 cursor-pointer text-left"
                 >
                   <span className="flex items-center gap-2 font-medium text-slate-100">
-                    {item.kind === 'boat' || item.kind === 'yacht' || item.kind === 'venetian_gondola' ? (
+                    {item.kind === 'helicopter' ? (
+                      <Navigation className="w-3.5 h-3.5 text-cyan-400" />
+                    ) : item.kind === 'boat' || item.kind === 'yacht' || item.kind === 'venetian_gondola' ? (
                       <Ship className="w-3.5 h-3.5 text-sky-400" />
                     ) : item.kind === 'truck' ? (
                       <Truck className="w-3.5 h-3.5 text-emerald-400" />

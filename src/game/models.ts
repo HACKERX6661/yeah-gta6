@@ -425,6 +425,8 @@ export interface VehicleRig {
   headlightMat: THREE.MeshStandardMaterial;
   taillightMat: THREE.MeshStandardMaterial;
   lightbarMat: THREE.MeshStandardMaterial | null;
+  mainRotor?: THREE.Group;
+  tailRotor?: THREE.Group;
 }
 
 export function buildVehicleGroup(kind: VehicleKind, bodyColor: string): VehicleRig {
@@ -654,6 +656,131 @@ export function buildVehicleGroup(kind: VehicleKind, bodyColor: string): Vehicle
     }
 
     return { group, chassisPivot, wheels, headlightMat, taillightMat, lightbarMat: null };
+  }
+
+  if (kind === 'helicopter') {
+    const hullMat = new THREE.MeshPhysicalMaterial({
+      color: bodyColor || '#0ea5e9',
+      metalness: 0.45,
+      roughness: 0.22,
+      clearcoat: 0.9,
+      envMapIntensity: 1.3,
+    });
+    const stripeMat = sStdMat('#f8fafc', 0.35, 0.15);
+    const canopyMat = new THREE.MeshPhysicalMaterial({
+      color: '#1e293b',
+      metalness: 0.22,
+      roughness: 0.06,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const metalMat = sStdMat('#334155', 0.32, 0.78);
+    const lightbarMat = new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      emissive: '#ef4444',
+      emissiveIntensity: 1.8,
+      roughness: 0.2,
+    });
+
+    // Fuselage pod & white side stripes
+    const pod = new THREE.Mesh(sBox(2.05, 1.58, 4.15), hullMat);
+    pod.position.set(0, 1.36, 0.1);
+    pod.castShadow = true;
+    chassisPivot.add(pod);
+
+    const noseSlope = new THREE.Mesh(sBox(1.82, 0.78, 1.15), hullMat);
+    noseSlope.position.set(0, 0.95, 2.38);
+    noseSlope.rotation.x = 0.22;
+    chassisPivot.add(noseSlope);
+
+    const stripe = new THREE.Mesh(sBox(2.1, 0.28, 3.6), stripeMat);
+    stripe.position.set(0, 1.15, -0.05);
+    chassisPivot.add(stripe);
+
+    // Panoramic cockpit glass canopy
+    const canopy = new THREE.Mesh(sSphere(1.06, 12, 10), canopyMat);
+    canopy.scale.set(0.92, 0.74, 1.24);
+    canopy.position.set(0, 1.48, 1.65);
+    chassisPivot.add(canopy);
+
+    // Top turbine housing + twin exhaust nozzles
+    const turbine = new THREE.Mesh(sBox(1.22, 0.48, 2.1), metalMat);
+    turbine.position.set(0, 2.32, -0.3);
+    chassisPivot.add(turbine);
+    for (const ex of [-0.36, 0.36]) {
+      const exhaust = new THREE.Mesh(sCyl(0.14, 0.16, 0.55, 8), metalMat);
+      exhaust.rotation.x = Math.PI / 2;
+      exhaust.position.set(ex, 2.3, -1.52);
+      chassisPivot.add(exhaust);
+    }
+
+    // Tail boom, vertical fin & horizontal stabilizer
+    const tailBoom = new THREE.Mesh(sBox(0.42, 0.46, 4.45), hullMat);
+    tailBoom.position.set(0, 1.64, -3.95);
+    chassisPivot.add(tailBoom);
+
+    const hStab = new THREE.Mesh(sBox(2.2, 0.1, 0.52), stripeMat);
+    hStab.position.set(0, 1.68, -5.45);
+    chassisPivot.add(hStab);
+
+    const fin = new THREE.Mesh(sBox(0.16, 1.32, 0.85), hullMat);
+    fin.position.set(0, 2.12, -5.95);
+    fin.rotation.x = -0.22;
+    chassisPivot.add(fin);
+
+    // Landing skids + 4 angled struts (bottom rests flush on y=0)
+    for (const sx of [-1.02, 1.02]) {
+      const skid = new THREE.Mesh(sCyl(0.065, 0.065, 3.9, 8), metalMat);
+      skid.rotation.x = Math.PI / 2;
+      skid.position.set(sx, 0.08, 0.25);
+      chassisPivot.add(skid);
+      for (const sz of [-0.9, 1.15]) {
+        const strut = new THREE.Mesh(sCyl(0.045, 0.045, 0.72, 6), metalMat);
+        strut.position.set(sx * 0.84, 0.42, sz);
+        strut.rotation.z = sx > 0 ? 0.24 : -0.24;
+        chassisPivot.add(strut);
+      }
+    }
+
+    // Nose searchlight & tail strobe
+    const noseLight = new THREE.Mesh(sBox(0.38, 0.2, 0.14), headlightMat);
+    noseLight.position.set(0, 0.72, 2.86);
+    const tailStrobe = new THREE.Mesh(sSphere(0.14, 8, 6), lightbarMat);
+    tailStrobe.position.set(0, 2.75, -6.12);
+    chassisPivot.add(noseLight, tailStrobe);
+
+    // Spinning 4-blade Main Rotor
+    const mainRotor = new THREE.Group();
+    mainRotor.position.set(0, 2.68, 0.05);
+    const mast = new THREE.Mesh(sCyl(0.12, 0.16, 0.42, 8), metalMat);
+    mainRotor.add(mast);
+    for (let b = 0; b < 2; b++) {
+      const blade = new THREE.Mesh(sBox(9.2, 0.045, 0.3), metalMat);
+      blade.rotation.y = (b * Math.PI) / 2;
+      blade.position.y = 0.18;
+      mainRotor.add(blade);
+    }
+    chassisPivot.add(mainRotor);
+
+    // Spinning Tail Rotor
+    const tailRotor = new THREE.Group();
+    tailRotor.position.set(0.26, 2.18, -6.02);
+    const tb1 = new THREE.Mesh(sBox(0.05, 1.48, 0.16), stripeMat);
+    const tb2 = new THREE.Mesh(sBox(0.05, 0.16, 1.48), stripeMat);
+    tailRotor.add(tb1, tb2);
+    chassisPivot.add(tailRotor);
+
+    return {
+      group,
+      chassisPivot,
+      wheels,
+      headlightMat,
+      taillightMat,
+      lightbarMat,
+      mainRotor,
+      tailRotor,
+    };
   }
 
   const paintMat = new THREE.MeshPhysicalMaterial({

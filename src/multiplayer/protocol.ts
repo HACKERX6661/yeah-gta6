@@ -31,6 +31,7 @@ export interface RoomWorldState {
   timePreset: TimePreset;
   hour: number;
   weather: WeatherMode;
+  pvpEnabled: boolean;
 }
 
 export interface MultiplayerChatMessage {
@@ -59,6 +60,7 @@ export interface MultiplayerHudInfo {
   localPlayerId: string | null;
   localPlayerName: string;
   connected: boolean;
+  pvpEnabled: boolean;
   peers: MultiplayerHudPeer[];
   chat: MultiplayerChatMessage[];
 }
@@ -93,12 +95,14 @@ export type ClientMessage =
       weapon: WeaponId;
       damage: number;
       range: number;
+      splashRadius?: number;
     }
   | {
       type: 'world:sync';
       timePreset?: TimePreset;
       weather?: WeatherMode;
       hour?: number;
+      pvpEnabled?: boolean;
     }
   | {
       type: 'room:chat';

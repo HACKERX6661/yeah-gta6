@@ -43,6 +43,7 @@ const VALID_VEHICLES = new Set<VehicleKind>([
   'boat',
   'yacht',
   'venetian_gondola',
+  'helicopter',
 ]);
 
 export interface ManagedRoom {
@@ -231,6 +232,7 @@ export class RoomManager {
         timePreset,
         hour: presetToInitialHour(timePreset),
         weather,
+        pvpEnabled: true,
       },
       players: new Map([[socketId, player]]),
       chat: [],
@@ -373,6 +375,7 @@ export class RoomManager {
       weapon: WeaponId;
       damage: number;
       range: number;
+      splashRadius?: number;
     },
   ): {
     code: string;
@@ -406,44 +409,75 @@ export class RoomManager {
     const dx = rawDx / len;
     const dy = rawDy / len;
     const dz = rawDz / len;
-    const maxDist = clampFinite(shot.range, 2, 220, 110);
+    const maxDist = clampFinite(shot.range, 1, 220, 110);
     const dmg = Math.round(clampFinite(shot.damage, 1, 250, 24));
     const weapon = VALID_WEAPONS.has(shot.weapon) ? shot.weapon : 'pistol';
+    const splashRadius =
+      typeof shot.splashRadius === 'number' && Number.isFinite(shot.splashRadius)
+        ? clampFinite(shot.splashRadius, 0, 25, 0)
+        : 0;
 
     let bestDist = maxDist;
     let targetPlayer: RemotePlayerState | null = null;
+    let appliedDamage = dmg;
 
-    for (const candidate of room.players.values()) {
-      if (candidate.id === socketId || candidate.health <= 0) continue;
-      const radius = candidate.inVehicle ? 2.1 : 0.9;
-      const dist = raySphereDist(
-        ox,
-        oy,
-        oz,
-        dx,
-        dy,
-        dz,
-        candidate.x,
-        candidate.y + 1.0,
-        candidate.z,
-        radius,
-        bestDist,
-      );
-      if (dist !== null && dist < bestDist) {
-        bestDist = dist;
-        targetPlayer = candidate;
+    if (room.world.pvpEnabled) {
+      if (splashRadius > 0) {
+        let bestSplashDist = splashRadius;
+        for (const candidate of room.players.values()) {
+          if (candidate.id === socketId || candidate.health <= 0) continue;
+          const hitRad = candidate.inVehicle ? (candidate.vehicleKind === 'helicopter' ? 3.2 : 2.1) : 0.9;
+          const dist = Math.max(
+            0,
+            Math.hypot(candidate.x - ox, candidate.y + 1.0 - oy, candidate.z - oz) - hitRad,
+          );
+          if (dist <= bestSplashDist) {
+            bestSplashDist = dist;
+            targetPlayer = candidate;
+            appliedDamage = Math.max(20, Math.round(dmg * (1 - (dist / (splashRadius * 1.2)))));
+          }
+        }
+      } else {
+        const isMelee = weapon === 'unarmed' || weapon === 'knife';
+        for (const candidate of room.players.values()) {
+          if (candidate.id === socketId || candidate.health <= 0) continue;
+          const radius = candidate.inVehicle
+            ? candidate.vehicleKind === 'helicopter'
+              ? 3.2
+              : 2.15
+            : isMelee
+              ? 1.55
+              : 1.05;
+          const dist = raySphereDist(
+            ox,
+            oy,
+            oz,
+            dx,
+            dy,
+            dz,
+            candidate.x,
+            candidate.y + 1.0,
+            candidate.z,
+            radius,
+            bestDist,
+          );
+          if (dist !== null && dist < bestDist) {
+            bestDist = dist;
+            targetPlayer = candidate;
+          }
+        }
       }
     }
 
     let hitTarget: { targetId: string; damage: number; fatal: boolean } | undefined;
-    if (targetPlayer) {
-      targetPlayer.health = Math.max(0, targetPlayer.health - dmg);
+    if (targetPlayer && room.world.pvpEnabled) {
+      targetPlayer.health = Math.max(0, targetPlayer.health - appliedDamage);
       const fatal = targetPlayer.health <= 0;
       if (fatal) {
         shooter.kills += 1;
         targetPlayer.deaths += 1;
       }
-      hitTarget = { targetId: targetPlayer.id, damage: dmg, fatal };
+      hitTarget = { targetId: targetPlayer.id, damage: appliedDamage, fatal };
     }
 
     return {
@@ -466,7 +500,7 @@ export class RoomManager {
 
   public syncWorld(
     socketId: string,
-    patch: { timePreset?: TimePreset; weather?: WeatherMode; hour?: number },
+    patch: { timePreset?: TimePreset; weather?: WeatherMode; hour?: number; pvpEnabled?: boolean },
   ): { code: string; world: RoomWorldState } | null {
     if (!patch || typeof patch !== 'object') return null;
     const room = this.getRoomForSocket(socketId);
@@ -487,6 +521,9 @@ export class RoomManager {
     }
     if (patch.weather === 'clear' || patch.weather === 'rain' || patch.weather === 'snow') {
       room.world.weather = patch.weather;
+    }
+    if (typeof patch.pvpEnabled === 'boolean') {
+      room.world.pvpEnabled = patch.pvpEnabled;
     }
     room.lastActiveAt = Date.now();
     return { code: room.code, world: { ...room.world } };

@@ -9,6 +9,7 @@ import {
   intersectRaySphere,
   resolveBodyImpulse,
   shouldTrafficStopForSignalOrCrosswalk,
+  stepHelicopterPhysics,
   stepSkiPhysics,
   stepVehiclePhysics,
   computeGondolaPose,
@@ -243,3 +244,43 @@ test('dynamic road traffic density varies organically between Light, Normal, and
   assert.ok(maxFactor - minFactor >= 0.4, 'Traffic density must noticeably fluctuate over time');
 });
 
+test('helicopter flight physics climbs, turns in hover, accelerates forward, and lands safely on floor', () => {
+  let heli = {
+    x: 0,
+    y: 2,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    yaw: 0,
+    pitchTilt: 0,
+    rollTilt: 0,
+    forwardSpeed: 0,
+  };
+
+  for (let i = 0; i < 30; i++) {
+    heli = stepHelicopterPhysics(heli, 0.03, {
+      throttle: 1,
+      steer: 0.5,
+      climbInput: 1,
+      floorY: 2,
+      maxAltitude: 150,
+    });
+  }
+  assert.ok(heli.y > 7, 'Helicopter must climb cleanly when holding climb');
+  assert.ok(heli.forwardSpeed > 6, 'Helicopter must accelerate forward while flying');
+  assert.ok(Math.abs(heli.yaw) > 0.2, 'Helicopter must yaw smoothly');
+
+  // Descend down onto floorY=2 without dipping below ground
+  for (let i = 0; i < 80; i++) {
+    heli = stepHelicopterPhysics(heli, 0.03, {
+      throttle: 0,
+      steer: 0,
+      climbInput: -1,
+      floorY: 2,
+      maxAltitude: 150,
+    });
+  }
+  assert.equal(heli.y, 2, 'Helicopter must clamp safely on landing floor');
+  assert.equal(heli.vy, 0, 'Vertical velocity zeroes cleanly on touchdown');
+});
